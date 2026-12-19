@@ -1237,3 +1237,7 @@ input[type=range]::-moz-range-thumb {
   border:1px solid rgba(215,185,138,.55);background:rgba(10,13,18,.78);color:#e6d3b3;
   font-size:12px;letter-spacing:1px;padding:8px 14px;border-radius:3px}
 #launch-skip:hover{background:rgba(215,185,138,.2);color:#fff}
+
+/* 语言切换按钮 */
+.ghost-btn.lang-btn { min-width: 40px; font-weight: 600; letter-spacing: .4px; color: #cfe0ff; border-color: rgba(140, 180, 255, .4); }
+.ghost-btn.lang-btn:hover { background: rgba(80, 130, 220, .22); color: #fff; }

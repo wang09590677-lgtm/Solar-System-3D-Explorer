@@ -10,10 +10,13 @@
  *  - 图片缺失时整块隐藏，不出现破图
  */
 import { getDetail } from './info/index.js';
+import { t } from './i18n.js';
 
 let inited = false;
 let pageEl = null;
 let scrollEl = null;
+let currentId = null;
+let savedScroll = 0;
 
 function el(id) { return document.getElementById(id); }
 
@@ -21,21 +24,22 @@ function esc(s) {
   return String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 }
 
-/** 把一段文本里的 **粗体** 转成 <b>，其余转义 */
+/** 把一段文本里的 **粗体** 转成 <b>，其余转义。翻译必须在拆分标签之前做，
+ *  否则文本节点被拆开后整句 key 匹配不上词典。 */
 function rich(s) {
-  return esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
+  return esc(t(s)).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>');
 }
 
 function renderSection(sec, idx) {
   const sid = `ds-${idx}`;
-  const parts = [`<section id="${sid}">`, `<h3>${esc(sec.title)}</h3>`];
+  const parts = [`<section id="${sid}">`, `<h3>${esc(t(sec.title))}</h3>`];
   if (sec.paras) for (const p of sec.paras) parts.push(`<p>${rich(p)}</p>`);
   if (sec.bullets && sec.bullets.length) {
     parts.push(`<ul>${sec.bullets.map(b => `<li>${rich(b)}</li>`).join('')}</ul>`);
   }
   if (sec.table && sec.table.length) {
     parts.push('<div class="detail-table">' + sec.table.map(([k, v]) =>
-      `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`
+      `<div class="row"><span class="k">${esc(t(k))}</span><span class="v">${esc(t(v))}</span></div>`
     ).join('') + '</div>');
   }
   if (sec.note) parts.push(`<div class="detail-note">${rich(sec.note)}</div>`);
@@ -47,10 +51,11 @@ export function openDetail(id) {
   const d = getDetail(id);
   if (!d) return;
   if (!inited) initDetail();
+  currentId = id;
 
-  el('detail-title').textContent = d.name || id;
+  el('detail-title').textContent = t(d.name || id);
   el('detail-en').textContent = d.en || '';
-  el('detail-kicker').textContent = d.kicker || '';
+  el('detail-kicker').textContent = t(d.kicker || '');
   el('detail-summary').innerHTML = rich(d.summary || '');
 
   // 主图：天体用圆形（模拟球面），探测器用实拍方图
@@ -61,12 +66,12 @@ export function openDetail(id) {
   img.style.display = '';
   img.onerror = () => { img.style.display = 'none'; };
   img.src = d.photo || '';
-  img.alt = d.name || '';
-  el('detail-credit').textContent = d.credit || '';
+  img.alt = t(d.name || '');
+  el('detail-credit').textContent = t(d.credit || '');
 
   // 参数卡
   el('detail-meta').innerHTML = (d.meta || []).map(([k, v]) =>
-    `<div class="m"><span class="m-k">${esc(k)}</span><span class="m-v">${esc(v)}</span></div>`
+    `<div class="m"><span class="m-k">${esc(t(k))}</span><span class="m-v">${esc(t(v))}</span></div>`
   ).join('');
 
   // 正文 + 目录
@@ -76,19 +81,19 @@ export function openDetail(id) {
   if (d.control && d.control.type === 'station') {
     bodyHtml += `<section class="detail-control-entry">
       <div class="dce-icon">🛰️</div>
-      <div class="dce-text"><h3>操控空间站</h3>
-        <p>进入交互操控模式：展开/收回太阳能翼、微调对日方向、姿态推进器转向、机械臂关节控制、舱室选择与分离对接。</p></div>
-      <button id="detail-station-ctl" class="dce-btn" data-station="${esc(d.control.station)}">进入操控 →</button>
+      <div class="dce-text"><h3>${t('操控空间站')}</h3>
+        <p>${t('进入交互操控模式：展开/收回太阳能翼、微调对日方向、姿态推进器转向、机械臂关节控制、舱室选择与分离对接。')}</p></div>
+      <button id="detail-station-ctl" class="dce-btn" data-station="${esc(d.control.station)}">${t('进入操控 →')}</button>
     </section>`;
   }
   el('detail-body').innerHTML = bodyHtml;
   el('detail-toc').innerHTML = built.map((b, i) =>
-    `<a href="#${b.sid}" data-sid="${b.sid}">${esc(d.sections[i].title)}</a>`
+    `<a href="#${b.sid}" data-sid="${b.sid}">${esc(t(d.sections[i].title))}</a>`
   ).join('') + (d.control && d.control.type === 'station'
-    ? '<a href="#" data-sid="__control__">操控空间站</a>' : '');
+    ? `<a href="#" data-sid="__control__">${t('操控空间站')}</a>` : '');
 
   pageEl.hidden = false;
-  scrollEl.scrollTop = 0;
+  scrollEl.scrollTop = savedScroll;
   document.body.style.overflow = 'hidden';
 }
 
@@ -97,8 +102,10 @@ if (typeof window !== 'undefined') window.__openDetail = openDetail;
 
 export function closeDetail() {
   if (!pageEl) return;
+  savedScroll = scrollEl ? scrollEl.scrollTop : 0;
   pageEl.hidden = true;
   document.body.style.overflow = '';
+  currentId = null;
 }
 
 export function initDetail() {
@@ -139,5 +146,11 @@ export function initDetail() {
   // Esc 关闭
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && !pageEl.hidden) closeDetail();
+  });
+  // 语言切换：整页按新语言重渲染（保留滚动位置）
+  window.addEventListener('i18n:change', () => {
+    if (!currentId || pageEl.hidden) return;
+    savedScroll = scrollEl.scrollTop;
+    openDetail(currentId);
   });
 }

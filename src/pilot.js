@@ -13,6 +13,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { PLANETS, MOONS } from './data.js';
 import { ShenlongXDetail } from './shenlongx-detail.js';
+import { lang } from './i18n.js';
 
 const SHIP_MODEL = 'models/shenlongx.glb';
 // 观测模式地球半径 3.0（直径 6），月球 r≈1.74。
@@ -686,6 +687,14 @@ export class Pilot {
     try { return f.contentWindow; } catch (e) { return null; }
   }
 
+  /** 把主应用当前语言同步给过场 iframe（独立页里自己的轻量 i18n 负责应用）。 */
+  _sendCutsceneLang() {
+    const w = this._cutWin();
+    if (!w) return;
+    try { w.postMessage({ type: 'shenglong-cutscene-lang', lang: lang() }, '*'); }
+    catch (e) { /* ignore */ }
+  }
+
   /**
    * 开播过场：首次加载 iframe（自包含页面，自带「装配箭体」加载进度）；之后复用已加载页面，
    * 直接 __cutscene.restart() 从头播。过场完成（或点「跳过发射」）→ _finishCutsceneIn()。
@@ -693,6 +702,7 @@ export class Pilot {
   _startLaunchCutscene() {
     this._cutsceneDone = false;
     this._cutscenePending = false;
+    this._cutsceneLangSent = false;
     clearTimeout(this._cutTimer2); this._cutTimer2 = null;
     let ov = document.getElementById('launch-overlay');
     if (!ov) {
@@ -718,6 +728,11 @@ export class Pilot {
       });
     }
     const frame = this._cutFrame();
+    if (frame && !frame.dataset.langBound) {
+      frame.dataset.langBound = '1';
+      frame.addEventListener('load', () => this._sendCutsceneLang());
+    }
+    this._sendCutsceneLang();
     if (!this._cutsceneSrc) {
       this._cutsceneSrc = encodeURI('航天飞行器/重型火箭_发射入轨_过场动画.html');
       frame.src = this._cutsceneSrc;      // 首次加载：过场页面装配完成后自动开播
@@ -734,6 +749,11 @@ export class Pilot {
         clearInterval(this._cutsceneTimer); this._cutsceneTimer = null; return;
       }
       const w = this._cutWin();
+      // iframe 的 load 事件可能先落在 about:blank 上，这里在轮询里补一次语言同步
+      if (!this._cutsceneLangSent && w && w.__cutI18n) {
+        this._cutsceneLangSent = true;
+        this._sendCutsceneLang();
+      }
       const cs = w && w.__cutscene && w.__cutscene.ready ? w.__cutscene : null;
       const ovNow = document.getElementById('launch-overlay');
       if (!cs) {
@@ -1340,7 +1360,8 @@ export class Pilot {
   _updateHud() {
     if (this.phaseEl) {
       const d = this.detail ? this.detail.getState() : null;
-      const arm = d ? (d.anim ? ' · ' + STOW_LABEL(d.anim.phase) : ' · ' + d.armMode) : '';
+      const arm = d ? (d.anim ? ' · ' + STOW_LABEL(d.anim.phase)
+        : ' · ' + (ARM_LABEL[d.armMode] || d.armMode)) : '';
       const sep = d && d.sep !== 'docked' ? ' · 能源舱' + SEP_LABEL[d.sep] : '';
       const navLabel = this.auto
         ? (this.parking && this.parking.phase === 'circuit' ? '环绕飞行'
@@ -1439,6 +1460,8 @@ export class Pilot {
 }
 
 function STOW_LABEL(i) { return ['舱门左右打开', '关节归零竖直', '躺倒进入机体', '舱门左右合拢'][i] || '机构'; }
+// HUD 里不要直接暴露内部状态值（原来 zh 模式会显示 "· stowed"）
+const ARM_LABEL = { stowed: '已收拢', deployed: '已展开', animating: '动作中' };
 const SEP_LABEL = { leaving: '分离中', gone: '已脱离', returning: '对接中' };
 function localOrbitKmPerUnit(body) {
   const rkm = Math.max(1, body.data && body.data.radius ? body.data.radius : 6371);

@@ -76,33 +76,133 @@ body.focus #focLbl{display:block}
 <div id="vignette"></div>
 
 <div id="prog"><div class="track"><div class="fill" id="progFill"></div><div class="dots" id="progDots"></div></div>
- <div class="labels"><span>点火</span><span>升空</span><span>分离</span><span>回收 / 释放</span><span>完成</span></div></div>
+  <div class="labels"><span data-i18n="点火">点火</span><span data-i18n="升空">升空</span><span data-i18n="分离">分离</span><span data-i18n="回收 / 释放">回收 / 释放</span><span data-i18n="完成">完成</span></div></div>
 
 <div id="dual">
- <div class="dh l" id="hitL"><div class="dt">左路 · 一级回收 / BOOSTER RECOVERY</div><div class="ds" id="dLeft">待分离</div><span class="hint">点击放大 · 拖拽换视角</span></div>
- <div class="dh r" id="hitR"><div class="dt">右路 · 载荷释放 / PAYLOAD DEPLOY</div><div class="ds" id="dRight">待分离</div><span class="hint">点击放大 · 拖拽换视角</span></div>
- <div class="dl"></div>
+  <div class="dh l" id="hitL"><div class="dt" data-i18n="左路 · 一级回收 / BOOSTER RECOVERY">左路 · 一级回收 / BOOSTER RECOVERY</div><div class="ds" id="dLeft" data-i18n="待分离">待分离</div><span class="hint" data-i18n="点击放大 · 拖拽换视角">点击放大 · 拖拽换视角</span></div>
+  <div class="dh r" id="hitR"><div class="dt" data-i18n="右路 · 载荷释放 / PAYLOAD DEPLOY">右路 · 载荷释放 / PAYLOAD DEPLOY</div><div class="ds" id="dRight" data-i18n="待分离">待分离</div><span class="hint" data-i18n="点击放大 · 拖拽换视角">点击放大 · 拖拽换视角</span></div>
+  <div class="dl"></div>
 </div>
 
-<button id="back">← 返回双屏 · ESC</button>
+<button id="back" data-i18n="← 返回双屏 · ESC">← 返回双屏 · ESC</button>
 <div id="focLbl"></div>
 
 <div id="cap"><div class="k" id="capK">MISSION CLOCK</div><div class="t" id="capT"></div><div class="s" id="capS"></div></div>
 
 <div id="ctl">
- <button id="playBtn" title="空格">暂停</button>
- <button id="replayBtn" title="R">重播</button>
- <button id="followBtn" class="on" title="F">跟随镜头</button>
- <div class="sep"></div>
- <button id="speedBtn" title="切换倍速">1.0×</button>
- <span class="tm" id="tm">00:00 / 01:33</span>
+  <button id="playBtn" data-i18n="暂停" data-i18n-title="空格" title="空格">暂停</button>
+  <button id="replayBtn" data-i18n="重播" title="R">重播</button>
+  <button id="followBtn" class="on" data-i18n="跟随镜头" title="F">跟随镜头</button>
+  <div class="sep"></div>
+  <button id="speedBtn" title="切换倍速" data-i18n-title="切换倍速">1.0×</button>
+  <span class="tm" id="tm">00:00 / 01:33</span>
 </div>
 
-<div id="tip"><b>拖拽</b> 环绕　<b>滚轮</b> 缩放<br><b>点击半屏</b> 聚焦　<b>空格</b> 暂停　<b>R</b> 重播</div>
+<div id="tip" data-i18n-html="&lt;b&gt;拖拽&lt;/b&gt; 环绕　&lt;b&gt;滚轮&lt;/b&gt; 缩放&lt;br&gt;&lt;b&gt;点击半屏&lt;/b&gt; 聚焦　&lt;b&gt;空格&lt;/b&gt; 暂停　&lt;b&gt;R&lt;/b&gt; 重播"><b>拖拽</b> 环绕　<b>滚轮</b> 缩放<br><b>点击半屏</b> 聚焦　<b>空格</b> 暂停　<b>R</b> 重播</div>
 
 <div id="toast"></div><div id="tag"></div><span id="sunVal" style="display:none">90°</span>
-<div id="loading"><div class="lg">CZ-12B-H</div><div id="loadWrap"><div id="loadBar"></div></div><div id="loadText">装配箭体结构</div><div id="loadPct">00%</div></div>
+<div id="loading"><div class="lg">CZ-12B-H</div><div id="loadWrap"><div id="loadBar"></div></div><div id="loadText" data-i18n="装配箭体结构">装配箭体结构</div><div id="loadPct">00%</div></div>
 
+<script>
+/* 过场页自己的轻量 i18n：主应用通过 postMessage 同步语言，独立打开时默认中文。 */
+(function () {
+  var D = {
+    '稠密大气层 · ATMOSPHERE': 'DENSE ATMOSPHERE',
+    '稀薄大气 · UPPER ATMOSPHERE': 'THIN UPPER ATMOSPHERE',
+    '临近卡门线 · KÁRMÁN LINE': 'APPROACHING THE KÁRMÁN LINE',
+    '点火': 'IGNITION', '升空': 'LIFTOFF', '分离': 'SEPARATION',
+    '回收 / 释放': 'RECOVERY / DEPLOY', '完成': 'COMPLETE',
+    '左路 · 一级回收 / BOOSTER RECOVERY': 'LEFT · BOOSTER RECOVERY',
+    '右路 · 载荷释放 / PAYLOAD DEPLOY': 'RIGHT · PAYLOAD DEPLOY',
+    '待分离': 'AWAITING SEPARATION',
+    '点击放大 · 拖拽换视角': 'Click to zoom · drag to orbit',
+    '← 返回双屏 · ESC': '← Back to dual view · ESC',
+    '暂停': 'Pause', '重播': 'Replay', '跟随镜头': 'Follow cam',
+    '切换倍速': 'Change playback speed',
+    '拖拽': 'Drag', '环绕': 'orbit', '滚轮': 'Scroll', '缩放': 'zoom',
+    '点击半屏': 'Click a half', '聚焦': 'focus', '空格': 'Space',
+    '<b>拖拽</b> 环绕　<b>滚轮</b> 缩放<br><b>点击半屏</b> 聚焦　<b>空格</b> 暂停　<b>R</b> 重播': '<b>Drag</b> to orbit　<b>Scroll</b> to zoom<br><b>Click a half</b> to focus　<b>Space</b> to pause　<b>R</b> to replay',
+    '<b>发射准备</b>': '<b>Launch readiness</b>',
+    '<b>点火序列</b>': '<b>Ignition sequence</b>',
+    '<b>推力爬升</b>': '<b>Thrust ramp-up</b>',
+    '<b>起飞</b>': '<b>Liftoff</b>',
+    '<b>稠密大气层</b>': '<b>Dense atmosphere</b>',
+    '<b>最大动压</b>': '<b>Max-Q</b>',
+    '<b>稀薄大气层</b>': '<b>Upper atmosphere</b>',
+    '<b>接近卡门线</b>': '<b>Approaching the Karman line</b>',
+    '<b>主发动机关机</b>': '<b>Main engine cutoff</b>',
+    '<b>一二级分离</b>': '<b>Stage separation</b>',
+    '<b>二级发动机点火</b>': '<b>Second-stage ignition</b>',
+    '<b>一级再次点火</b>': '<b>Booster relight</b>',
+    '<b>栅格舵展开</b>': '<b>Grid fins deployed</b>',
+    '<b>整流罩分离</b>': '<b>Fairing separation</b>',
+    '<b>载荷脱离</b>': '<b>Payload release</b>',
+    '<b>着陆腿展开</b>': '<b>Landing legs deployed</b>',
+    '<b>载荷入轨</b>': '<b>Payload in orbit</b>',
+    '<b>一级垂直着陆</b>': '<b>Booster vertical landing</b>',
+    '<b>任务完成</b>': '<b>Mission complete</b>',
+    '<b>一级回收 · 载荷入轨</b>': '<b>Booster recovery · payload orbit insertion</b>',
+    'CZ-12B-H · 起飞质量 1,450 t · 推力 18.45 MN': 'CZ-12B-H · liftoff mass 1,450 t · thrust 18.45 MN',
+    '九台发动机依次启动 · 62% 节流预冷': 'Nine engines start sequentially · 62% throttle precooling',
+    '18.45 MN 满推力 · 牵制机构待释放': '18.45 MN full thrust · hold-down release pending',
+    '牵制释放 · 迅速离开发射塔架': 'Hold-down release · rapid departure from the tower',
+    '穿越对流层 · 持续爬升 · 地面已远去': 'Through the troposphere · continuous climb · ground far below',
+    '跨声速段 · 发动机节流 84%': 'Transonic phase · engines throttled to 84%',
+    '恢复全推力 · 大气渐稀': 'Full thrust restored · thinning atmosphere',
+    '100 km · 冲出稠密大气': '100 km · breaking out of the dense atmosphere',
+    '9 台发动机熄火 · 惯性滑行段': 'Nine engines shut down · coast phase',
+    '级间解锁 · 一级后退 二级滑行': 'Interstage unlock · booster falls back · upper stage coasts',
+    '真空推力室启动 · 继续加速入轨': 'Vacuum engine ignition · continuing acceleration to orbit',
+    '中心机 + 2 台对称外圈机': 'Center engine + 2 symmetric outer engines',
+    '一级再入定向': 'Booster reentry orientation',
+    '双瓣打开 · 露出神龙 X': 'Halves open · Shenlong-X revealed',
+    '神龙 X · 机械臂保持回收入舱态': 'Shenlong-X · arm remains stowed',
+    '接近地面 · 4 条液压支腿': 'Approaching ground · four hydraulic legs',
+    '神龙 X 轨道试验飞行器': 'Shenlong-X orbital test vehicle',
+    '回收成功 · 任务完成': 'Recovery successful · mission complete',
+    '点击半屏聚焦回看 · 即将进入驾驶': 'Click a half to replay · entering flight controls shortly',
+    '左：一级返场回收　右：二级释放神龙 X · 点击半屏聚焦': 'Left: booster return and recovery　Right: upper stage releases Shenlong-X · click a half to focus',
+    '高度 ': 'Altitude ', ' km · 栅格舵 ': ' km · grid fins ', '% · 腿 ': '% · legs ',
+    '整流罩 ': 'Fairing ', '% · 载荷脱离 ': '% · payload release ', '% · 机械臂 收拢': '% · arm stowed',
+    '跟随镜头已开启': 'Follow camera enabled',
+    '手动视角 · 拖拽环绕 / 滚轮缩放': 'Manual view · drag to orbit / scroll to zoom',
+    '继续': 'Resume', '已暂停': 'Paused', '继续播放': 'Resume playback',
+    '从头重播': 'Replaying from start', '播放速度 ': 'Playback speed ',
+    '聚焦 · 一级回收 / BOOSTER': 'Focus · Booster recovery',
+    '聚焦 · 载荷释放 / PAYLOAD': 'Focus · Payload deployment',
+    '校准隔热瓦、金属反射与接触阴影': 'Calibrating heat-shield tiles, metal reflections and contact shadows',
+    '装载神龙 X 轨道试验飞行器': 'Loading Shenlong-X orbital test vehicle',
+    '装配完成': 'Assembly complete', '载荷加载失败：': 'Payload load failed: ',
+    '装配箭体结构': 'Assembling rocket structure'
+  };
+  var lang = 'zh';
+  function T(s) { return lang === 'en' && D[s] ? D[s] : s; }
+  function apply() {
+    document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN';
+    document.title = lang === 'en' ? 'CZ-12B-H Launch · Cutscene' : 'CZ-12B-H 发射入轨 · 过场动画';
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      el.textContent = T(el.getAttribute('data-i18n'));
+    });
+    document.querySelectorAll('[data-i18n-html]').forEach(function (el) {
+      el.innerHTML = T(el.getAttribute('data-i18n-html'));
+    });
+    document.querySelectorAll('[data-i18n-title]').forEach(function (el) {
+      el.title = T(el.getAttribute('data-i18n-title'));
+    });
+    if (window.__cutI18nRedraw) window.__cutI18nRedraw();
+  }
+  window.__cutI18n = {
+    t: T,
+    lang: function () { return lang; },
+    set: function (l) { lang = l === 'en' ? 'en' : 'zh'; apply(); }
+  };
+  window.addEventListener('message', function (e) {
+    if (e && e.data && e.data.type === 'shenglong-cutscene-lang') {
+      window.__cutI18n.set(e.data.lang);
+    }
+  });
+})();
+</script>
 <script>/**
  * @license
  * Copyright 2010-2021 Three.js Authors
@@ -4818,8 +4918,8 @@ const TEX={
 (function(){
 'use strict';
 const $=s=>document.querySelector(s), $$=s=>Array.from(document.querySelectorAll(s));
-function progress(p,t){$('#loadBar').style.width=p+'%';$('#loadPct').textContent=String(p).padStart(2,'0')+'%';if(t)$('#loadText').textContent=t}
-function toast(t){const e=$('#toast');e.textContent=t;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1900)}
+function progress(p,t){$('#loadBar').style.width=p+'%';$('#loadPct').textContent=String(p).padStart(2,'0')+'%';if(t)$('#loadText').textContent=window.__cutI18n.t(t)}
+function toast(t){const e=$('#toast');e.textContent=window.__cutI18n.t(t);e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),1900)}
 function showTag(html){const e=$('#tag');if(!html){e.classList.remove('show');return}e.innerHTML=html;e.classList.add('show');clearTimeout(e._t);e._t=setTimeout(()=>e.classList.remove('show'),3400)}
 function bytes(b64){const s=atob(b64),a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i);return a.buffer}
 
@@ -5285,9 +5385,18 @@ const DA={dx:26,dy:5,dz:29},DB={dx:12,dy:5,dz:15};
 
 function state(kicker,title,sub){
  const cap=$('#cap');if(!cap)return;
- $('#capK').textContent=kicker;$('#capT').innerHTML=title;$('#capS').textContent=sub||'';
+ state._last=[kicker,title,sub];
+ $('#capK').textContent=window.__cutI18n.t(kicker);
+ $('#capT').innerHTML=window.__cutI18n.t(title);
+ $('#capS').textContent=sub?window.__cutI18n.t(sub):'';
  cap.classList.add('show');clearTimeout(cap._t);cap._t=setTimeout(()=>cap.classList.remove('show'),4200);
 }
+window.__cutI18nRedraw=function(){
+ const a=state._last,cap=$('#cap');if(!a||!cap)return;
+ $('#capK').textContent=window.__cutI18n.t(a[0]);
+ $('#capT').innerHTML=window.__cutI18n.t(a[1]);
+ $('#capS').textContent=a[2]?window.__cutI18n.t(a[2]):'';
+};
 function refreshE(){/* 过场版无九宫格，保留钩子供状态机调用 */}
 function setNeeds(){needsRender=true;renderer.shadowMap.needsUpdate=true}
 let cut=false,envMode='pad';
@@ -5379,7 +5488,7 @@ function enterFocus(side){
  if(!dual)return;
  focusSide=side;renderMode='focus';
  document.body.classList.add('focus');
- $('#focLbl').textContent=side==='A'?'聚焦 · 一级回收 / BOOSTER':'聚焦 · 载荷释放 / PAYLOAD';
+ $('#focLbl').textContent=window.__cutI18n.t(side==='A'?'聚焦 · 一级回收 / BOOSTER':'聚焦 · 载荷释放 / PAYLOAD');
  controls.enabled=true;controls.minDistance=1.2;controls.maxDistance=140;
  camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
  const c=camAim();
@@ -5544,12 +5653,14 @@ function updateHud(){
   atmo.style.opacity=ao.toFixed(3);
   const lbl=$('#atmoLbl');
   if(lbl&&ao>.02){
-   lbl.textContent=km<52?'稠密大气层 · ATMOSPHERE':km<84?'稀薄大气 · UPPER ATMOSPHERE':'临近卡门线 · KÁRMÁN LINE'}
+   const raw=km<52?'稠密大气层 · ATMOSPHERE':km<84?'稀薄大气 · UPPER ATMOSPHERE':'临近卡门线 · KÁRMÁN LINE';
+   lbl.textContent=window.__cutI18n.t(raw)}
  }
  if(dual){
+  const T=window.__cutI18n.t;
   const alt=Math.max(0,ST.lift+ST.s1y+6.44);
-  $('#dLeft').textContent='高度 '+(alt*KM_PER_M).toFixed(1)+' km · 栅格舵 '+Math.round(ST.grid*100)+'% · 腿 '+Math.round(ST.leg*100)+'%';
-  $('#dRight').textContent='整流罩 '+Math.round(ST.fair*100)+'% · 载荷脱离 '+Math.round(ST.rel*100)+'% · 机械臂 收拢';
+  $('#dLeft').textContent=T('高度 ')+(alt*KM_PER_M).toFixed(1)+T(' km · 栅格舵 ')+Math.round(ST.grid*100)+T('% · 腿 ')+Math.round(ST.leg*100)+'%';
+  $('#dRight').textContent=T('整流罩 ')+Math.round(ST.fair*100)+T('% · 载荷脱离 ')+Math.round(ST.rel*100)+T('% · 机械臂 收拢');
  }
 }
 function updateTelemetry(dt){
@@ -5565,8 +5676,8 @@ function setFollow(on){
  follow=on;$('#followBtn').classList.toggle('on',on);
  if(on){toast('跟随镜头已开启');setNeeds()}else toast('手动视角 · 拖拽环绕 / 滚轮缩放');
 }
-$('#playBtn').onclick=()=>{paused=!paused;$('#playBtn').textContent=paused?'继续':'暂停';$('#playBtn').classList.toggle('on',paused);toast(paused?'已暂停':'继续播放')};
-$('#replayBtn').onclick=()=>{resetAll(true);paused=false;$('#playBtn').textContent='暂停';$('#playBtn').classList.remove('on');startMission();toast('从头重播')};
+$('#playBtn').onclick=()=>{paused=!paused;$('#playBtn').textContent=window.__cutI18n.t(paused?'继续':'暂停');$('#playBtn').classList.toggle('on',paused);toast(paused?'已暂停':'继续播放')};
+$('#replayBtn').onclick=()=>{resetAll(true);paused=false;$('#playBtn').textContent=window.__cutI18n.t('暂停');$('#playBtn').classList.remove('on');startMission();toast('从头重播')};
 $('#followBtn').onclick=()=>setFollow(!follow);
 $('#speedBtn').onclick=()=>{speed=speed===1?1.5:speed===1.5?2:speed===2?.5:1;$('#speedBtn').textContent=speed.toFixed(1)+'×';toast('播放速度 '+speed.toFixed(1)+'×')};
 $('#hitL').onclick=()=>enterFocus('A');$('#hitR').onclick=()=>enterFocus('B');
@@ -5642,9 +5753,9 @@ function loadPayload(){
    mission:()=>mission?Object.assign({},mission):null,
    mode:()=>renderMode,follow:()=>follow,paused:()=>paused,
    isDone:()=>!!(mission&&mission.p===3),
-   pause:()=>{paused=true;const b=$('#playBtn');if(b){b.textContent='继续';b.classList.add('on')}},
-   resume:()=>{paused=false;const b=$('#playBtn');if(b){b.textContent='暂停';b.classList.remove('on')}},
-   restart:()=>{resetAll(true);paused=false;const b=$('#playBtn');if(b){b.textContent='暂停';b.classList.remove('on')}startMission()},
+   pause:()=>{paused=true;const b=$('#playBtn');if(b){b.textContent=window.__cutI18n.t('继续');b.classList.add('on')}},
+   resume:()=>{paused=false;const b=$('#playBtn');if(b){b.textContent=window.__cutI18n.t('暂停');b.classList.remove('on')}},
+   restart:()=>{resetAll(true);paused=false;const b=$('#playBtn');if(b){b.textContent=window.__cutI18n.t('暂停');b.classList.remove('on')}startMission()},
    setSpeed:(v)=>{speed=v||1;const b=$('#speedBtn');if(b)b.textContent=speed.toFixed(1)+'×'},
    step:(n,dt)=>{dt=dt||.05;for(let i=0;i<(n||1);i++){
      stepEngines(dt);

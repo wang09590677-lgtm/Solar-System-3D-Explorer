@@ -11,6 +11,7 @@ import { openDetail } from './detail.js';
 import { hasDetail } from './info/index.js';
 import { Pilot } from './pilot.js';
 import { StationControl } from './station-control.js';
+import { t, tf, lang, toggleLang, applyStatic, applyAuto } from './i18n.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -3216,6 +3217,21 @@ app.init().catch(e => {
   if (s) s.textContent = '加载失败：' + e.message;
 });
 window.__app = app;
+// 语言切换（顶栏按钮的 onclick 走这里；同时供自动化脚本调用）
+window.__toggleLang = () => { toggleLang(); return lang(); };
+window.__setLang = (l) => { import('./i18n.js').then(m => m.setLang(l)); };
+// 语言切换后重绘：当前信息面板 / 详情面板 / 各动态列表由 auto 层处理 DOM 文本，
+// 这里只需重新走一次初始化以刷新那些"按语言生成 HTML"的区域。
+window.addEventListener('i18n:change', () => {
+  applyStatic();
+  applyAuto();
+  if (app.selected) app._renderInfo(app.selected.data, app.selected.kind || 'body');
+  if (app.stationCtl && app._stStationId) {
+    const sd = SPACECRAFT.find(x => x.id === app._stStationId);
+    if (sd) app._renderInfo(sd, 'spacecraft');
+  }
+  if (app.pilot && app.pilot._sendCutsceneLang) app.pilot._sendCutsceneLang();
+});
 // 调试/自动化用：暴露 THREE，方便截图脚本构造 Vector3 等
 window.__THREE = THREE;
 
