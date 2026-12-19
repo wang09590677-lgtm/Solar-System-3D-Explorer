@@ -1,0 +1,28 @@
+# ── 依赖 / 本地工具 ──────────────────────────────
+node_modules/
+.workbuddy-ai/
+__pycache__/
+*.pyc
+*.bak
+*.log
+
+# ── 开发过程产物（截图 / 探针 / 下载缓存 / 源素材）──
+shots/
+debug_tools/
+docs/*
+!docs/screenshots/
+assets_dl/
+assets_src/
+_archive_moons_lowres/
+_archive_unused_tex/
+行星_动态16K/
+
+# ── 独立的单文件演示页（体积过大，未入库；按需本地生成）──
+ISS_照片写实版.html
+天宫_照片写实版.html
+神龙X_调试版.html
+jupiter-standalone.html
+
+# ── 航天飞行器：仅保留发射入轨过场（驾驶神龙X 时播放）──
+航天飞行器/*
+!航天飞行器/重型火箭_发射入轨_过场动画.html

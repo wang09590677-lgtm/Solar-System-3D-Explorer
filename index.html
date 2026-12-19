@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>太阳系 3D 立体场景 · 行星 · 卫星 · 探测器</title>
+<!-- 内联 favicon：避免浏览器自动请求 /favicon.ico 造成 404 噪音 -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='6' fill='%23ffb347'/%3E%3Cellipse cx='16' cy='16' rx='14' ry='5' fill='none' stroke='%235a9fff' stroke-width='1.6'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="styles.css">
+<!-- importmap：把裸模块名 'three' 映射到本地 vendor 文件，使 OrbitControls 等官方模块可直接在浏览器运行 -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "./vendor/three.module.js",
+    "three/addons/": "./vendor/"
+  }
+}
+</script>
+</head>
+<body>
+
+<div id="viewport"></div>
+
+<!-- 加载遮罩 -->
+<div id="loading">
+  <div class="load-inner">
+    <div class="sun-spin"></div>
+    <h1>太阳系 · 三维实景</h1>
+    <p id="loading-status">正在启动…</p>
+    <div class="load-bar"><div class="load-fill"></div></div>
+  </div>
+</div>
+
+<!-- 顶部标题栏 -->
+<header id="topbar">
+  <div class="brand">
+    <span class="logo">☀</span>
+    <div>
+      <h1>太阳系立体场景</h1>
+      <p>真实轨道 · 真实尺度 · 探测器位置</p>
+    </div>
+  </div>
+  <div class="top-right">
+    <div id="sim-date" class="date-chip">—</div>
+    <button id="look-earth" class="ghost-btn" title="无论当前朝向哪里，转向地球并高亮指示">🌍 遥望地球</button>
+    <button id="pilot-toggle" class="ghost-btn pilot-toggle" title="驾驶神龙X：火箭发射入轨、姿控飞行、机械臂收放、太阳系航行与临近轨道入轨">🚀 驾驶神龙X</button>
+    <button id="reset-view" class="ghost-btn">重置视角</button>
+    <button id="panel-toggle" class="icon-btn" title="收起/展开面板">☰</button>
+  </div>
+</header>
+
+<!-- 左侧目录（2026-12-15 重构）：6 个一级目录常驻，点击后在右侧滑出二级面板 -->
+<aside id="sidebar">
+  <nav id="nav-root" class="nav-root"></nav>
+</aside>
+
+<!-- 二级目录面板：弹出在一级目录右侧（fixed，靠左） -->
+<aside id="nav-sub" class="nav-sub" hidden></aside>
+
+<!-- 右侧信息面板 -->
+<aside id="info-panel">
+  <button id="info-close" class="close-btn" title="关闭">×</button>
+  <div id="info-body">
+    <h2 id="info-title">—</h2>
+    <div id="info-sub" class="sub-en"></div>
+    <p id="info-desc" class="desc"></p>
+    <div id="info-facts" class="facts"></div>
+    <div id="info-extra"></div>
+  </div>
+</aside>
+
+<!-- 详情页：点击右侧面板底部「查看详细资料」后打开的全屏科普页 -->
+<div id="detail-page" class="detail-backdrop" hidden>
+  <div class="detail-shell">
+    <header class="detail-top">
+      <button id="detail-back" class="detail-back">← 返回太阳系</button>
+      <div class="detail-titles">
+        <h1 id="detail-title">—</h1>
+        <div id="detail-en" class="detail-en"></div>
+      </div>
+      <button id="detail-close" class="close-btn" title="关闭">×</button>
+    </header>
+    <div class="detail-scroll" id="detail-scroll">
+      <div class="detail-lead">
+        <figure class="detail-hero">
+          <img id="detail-img" alt="">
+          <figcaption id="detail-credit"></figcaption>
+        </figure>
+        <div class="detail-intro">
+          <div id="detail-kicker" class="detail-kicker"></div>
+          <p id="detail-summary" class="detail-summary"></p>
+          <div id="detail-meta" class="detail-meta"></div>
+        </div>
+      </div>
+      <nav id="detail-toc" class="detail-toc"></nav>
+      <article id="detail-body" class="detail-body"></article>
+    </div>
+  </div>
+</div>
+
+<!-- 底部视角条 -->
+<nav id="view-presets"></nav>
+
+<!-- 全部天体选择器：分组列出所有行星/卫星/探测器/矮行星，点击即聚焦 -->
+<div id="body-picker" class="picker-backdrop" hidden>
+  <div class="picker-panel">
+    <div class="picker-head">
+      <h2>全部天体与探测器</h2>
+      <button id="picker-close" class="close-btn" title="关闭">×</button>
+    </div>
+    <div class="picker-tools">
+      <input type="text" id="picker-search" placeholder="搜索名称或编号…" autocomplete="off">
+      <span id="picker-count" class="picker-count"></span>
+    </div>
+    <div id="picker-body" class="picker-body"></div>
+    <p class="picker-tip">点击任意天体即可查看详情并聚焦 · Esc 关闭</p>
+  </div>
+</div>
+
+<div id="tour-toast" class="tour-toast"></div>
+
+<!-- 旅程实时数据：速度 / 已完成航程 / 旅程内模拟日期 -->
+<div id="tour-hud" class="tour-hud" hidden>
+  <div class="th-row"><span class="th-k">当前速度</span><span class="th-v" id="th-speed">—</span></div>
+  <div class="th-row"><span class="th-k">已完成航程</span><span class="th-v" id="th-dist">—</span></div>
+  <div class="th-row"><span class="th-k">旅程日期</span><span class="th-v" id="th-date">—</span></div>
+  <div class="th-bar"><i id="th-progress"></i></div>
+  <!-- 手动速度：拖拽滑块加速/减速（2026-12-05 新增） -->
+  <div class="th-speedctl" title="拖拽调节演示速度；双击滑块恢复到 1×">
+    <span class="th-sc-title">演示速度</span>
+    <span class="th-sc-end">慢</span>
+    <input id="th-speed-range" type="range" min="0" max="100" step="1" value="50"
+           aria-label="旅程演示速度">
+    <span class="th-sc-end">快</span>
+    <span class="th-sc-val" id="th-speed-mul">1.0×</span>
+  </div>
+  <!-- 真实事件时间轴：点击直达那一刻（2026-12-01 新增） -->
+  <div id="th-events" class="th-events"></div>
+  <button id="th-exit" class="th-exit">结束旅程</button>
+</div>
+
+<!-- 神龙X 驾驶舱：发射 / 飞控 / 导航 / 机械臂 -->
+<div id="pilot-panel" class="pilot-panel" hidden>
+  <div class="pp-head">
+    <div>
+      <div class="pp-title">神龙X · 驾驶舱</div>
+      <div class="pp-sub">PILOTED SPACECRAFT / SL-01</div>
+    </div>
+    <button id="pilot-exit" class="pp-close" title="退出驾驶模式">×</button>
+  </div>
+  <div class="pp-status">
+    <div><span>状态</span><b id="pilot-phase">待命</b></div>
+    <div><span>速度</span><b id="pilot-speed">—</b></div>
+    <div><span>最近天体</span><b id="pilot-near">—</b></div>
+  </div>
+  <!-- 姿态仪：太空中无地平参照，用人工地平线 + 三轴读数让方向变化可感知 -->
+  <div class="pp-attitude">
+    <div class="pp-horizon" id="pp-horizon">
+      <div class="pp-horizon-disc" id="pp-horizon-disc">
+        <div class="pp-sky"></div><div class="pp-ground"></div>
+        <div class="pp-hline"></div><div class="pp-pitchmark" id="pp-pitchmark"></div>
+      </div>
+      <div class="pp-horizon-ring"></div>
+      <div class="pp-horizon-fix">✈</div>
+      <span class="pp-hdg-n">N</span><span class="pp-hdg-e">E</span>
+      <span class="pp-hdg-s">S</span><span class="pp-hdg-w">W</span>
+      <div class="pp-hdg-tape" id="pp-hdg-tape">000°</div>
+    </div>
+    <div class="pp-att-readout">
+      <div><span>航向 YAW</span><b id="att-yaw">000°</b></div>
+      <div><span>俯仰 PITCH</span><b id="att-pitch">+00°</b></div>
+      <div><span>滚转 ROLL</span><b id="att-roll">+00°</b></div>
+      <div class="pp-att-help">Q/E 偏航 · R/F 俯仰 · Z/C 滚转<br>机身十字对称，看姿态仪判断朝向</div>
+    </div>
+  </div>
+  <!-- 能源（2026-12-15）：释放后需先展开太阳翼充电 10 秒，充满才能操控 -->
+  <div class="pp-energy" id="pp-energy">
+    <div class="pp-energy-head">
+      <span class="pe-k">⚡ 能源</span>
+      <span class="pe-v" id="energy-text">能源不足 0% · 请展开太阳翼充电</span>
+    </div>
+    <div class="pe-bar" id="energy-bar"><i id="energy-fill"></i></div>
+  </div>
+  <div class="pp-msg" id="pilot-msg">正在载入神龙X…</div>
+
+  <div class="pp-row">
+    <button id="pilot-launch" class="pp-btn primary">🚀 重新发射入轨</button>
+    <button id="pilot-unfold" class="pp-btn">☀ 展开太阳翼充电</button>
+  </div>
+
+  <div class="pp-section">太阳系航行</div>
+  <div class="pp-row">
+    <select id="pilot-dest" class="pp-select" aria-label="航行目标"></select>
+    <button id="pilot-go" class="pp-btn">启航</button>
+  </div>
+
+  <details class="pp-help">
+    <summary>飞行操控键位（点开查看）</summary>
+    <div class="pp-keys">
+      <span><kbd>A</kbd><kbd>D</kbd> 左右平移</span>
+      <span><kbd>W</kbd><kbd>S</kbd> 升降</span>
+      <span><kbd>Q</kbd><kbd>E</kbd> 偏航</span>
+      <span><kbd>R</kbd><kbd>F</kbd> 俯仰</span>
+      <span><kbd>Z</kbd><kbd>C</kbd> 滚转</span>
+      <span><kbd>空格</kbd> 主发动机</span>
+    </div>
+    <p class="pp-tip">推进器推力恒定 → 加速度恒定，速度随时间线性增大；太空无阻力，松开平移/主发后速度保持惯性。姿控转向同样按恒定角加速度逐渐加速，松开后反向点火匀速制动。进入天体引力范围后会叠加引力加速度（最近天体一行显示当前引力值）。视角为追随视角，前方与机头指向一致；按住鼠标左键拖拽可环视四周，松开后自动回到追尾视角。各天体轨道环绕周期约 5 分钟一圈。</p>
+  </details>
+
+  <div class="pp-section">机械臂收放（继承原调试版）</div>
+  <div class="pp-row">
+    <button id="pilot-stow" class="pp-btn">一键入舱</button>
+    <button id="pilot-deploy" class="pp-btn">展开到位</button>
+  </div>
+  <div class="pp-stage" id="arm-stage">状态：已展开</div>
+
+  <div class="pp-section">机械臂关节</div>
+  <div class="pp-sliders2">
+    <label class="pp-slider">肩俯仰 <input id="shoulderPitch" type="range" min="-70" max="95" step="1" value="0"><i></i></label>
+    <label class="pp-slider">肩偏航 <input id="shoulderYaw" type="range" min="-120" max="120" step="1" value="0"><i></i></label>
+    <label class="pp-slider">肘俯仰 <input id="elbowPitch" type="range" min="-30" max="120" step="1" value="42"><i></i></label>
+    <label class="pp-slider">腕俯仰 <input id="wristPitch" type="range" min="-90" max="120" step="1" value="-30"><i></i></label>
+  </div>
+
+  <div class="pp-section">能源舱 / 太阳翼（继承原调试版）</div>
+  <div class="pp-row">
+    <button id="pilot-sep" class="pp-btn">能源舱分离</button>
+    <button id="pilot-dock" class="pp-btn">能源舱对接</button>
+  </div>
+  <label class="pp-slider pp-wide">太阳翼折叠 <input id="solarFold" type="range" min="0" max="100" step="1" value="0"><i></i></label>
+  <label class="pp-slider pp-wide">太阳翼方向 <input id="solarAlpha" type="range" min="-90" max="90" step="1" value="0"><i></i></label>
+</div>
+
+<!-- 空间站操控面板（从详情页「操控空间站」进入） -->
+<div id="station-panel" class="pilot-panel station-panel" hidden>
+  <div class="pp-head">
+    <div>
+      <div class="pp-title" id="st-title">空间站操控</div>
+      <div class="pp-sub">STATION OPERATIONS CONSOLE</div>
+    </div>
+    <button id="st-exit" class="pp-close" title="退出操控">×</button>
+  </div>
+  <div class="pp-msg" id="st-msg">操控系统就绪</div>
+
+  <div class="pp-section">太阳能翼</div>
+  <label class="pp-slider pp-wide">展开/收回 <input id="st-fold" type="range" min="0" max="100" step="1" value="0"><i></i></label>
+  <label class="pp-slider pp-wide">对日方向 <input id="st-alpha" type="range" min="-90" max="90" step="1" value="0"><i></i></label>
+  <label class="pp-slider pp-wide">翼面微调 <input id="st-beta" type="range" min="-90" max="90" step="1" value="0"><i></i></label>
+
+  <div class="pp-section">姿态控制（缓慢转向 · 姿控喷流）</div>
+  <div class="st-turn">
+    <button class="pp-btn st-turn-btn" data-turn="yaw" data-dir="-1">↶ 左偏航</button>
+    <button class="pp-btn st-turn-btn" data-turn="yaw" data-dir="1">右偏航 ↷</button>
+  </div>
+  <div class="st-turn">
+    <button class="pp-btn st-turn-btn" data-turn="pitch" data-dir="-1">↑ 上俯仰</button>
+    <button class="pp-btn st-turn-btn" data-turn="pitch" data-dir="1">↓ 下俯仰</button>
+  </div>
+  <div class="st-turn">
+    <button class="pp-btn st-turn-btn" data-turn="roll" data-dir="-1">↺ 左滚转</button>
+    <button class="pp-btn st-turn-btn" data-turn="roll" data-dir="1">右滚转 ↻</button>
+    <button class="pp-btn st-turn-btn st-stop" data-turn="stop" data-dir="0">■ 停止</button>
+  </div>
+
+  <div class="pp-section">机械臂（多关节）</div>
+  <div class="st-arm-tabs" id="st-arm-tabs"></div>
+  <div id="st-arm-sliders"></div>
+  <div class="pp-row">
+    <button id="st-arm-deploy" class="pp-btn">一键展开</button>
+    <button id="st-arm-stow" class="pp-btn">收拢折叠</button>
+  </div>
+  <div class="pp-row"><button id="st-arm-reset" class="pp-btn">机械臂归位</button></div>
+  <div class="st-arm-state" id="st-arm-state">状态：折叠</div>
+
+  <div class="pp-section">舱室 · 点击查看详情 / 分离对接</div>
+  <div id="st-modules" class="st-modules"></div>
+</div>
+
+<!-- 舱室详细介绍：已移到右侧 #info-panel 内展示（2026-12-15 用户要求）。
+     不再使用居中弹窗；此处只保留一个占位容器供旧代码引用（hidden）。 -->
+<div id="module-modal" hidden></div>
+
+<div id="hint-bottom">左键旋转 · 右键平移 · 滚轮缩放 · 点击天体查看详情</div>
+
+<!--
+  启动兜底（经典脚本，file:// 下也能执行）：
+  ES Module 被浏览器 CORS 拦截时，页面不会永远停在“正在启动…”，
+  而是显示明确原因和解决办法。
+-->
+<script>
+(function () {
+  var loading = document.getElementById('loading');
+  var status = document.getElementById('loading-status');
+  if (!loading || !status) return;
+
+  function fail(msg, detailHtml) {
+    if (loading.classList.contains('hidden') || status.classList.contains('load-error')) return;
+    status.classList.add('load-error');
+    status.textContent = msg;
+    if (detailHtml) {
+      var d = document.createElement('div');
+      d.className = 'load-error-detail';
+      d.innerHTML = detailHtml;
+      status.appendChild(d);
+    }
+    var bar = document.querySelector('.load-bar');
+    if (bar) bar.style.display = 'none';
+  }
+
+  // 1) 双击打开：module 必然被拦，直接给指引
+  if (location.protocol === 'file:') {
+    window.__solarLoadBlocked = true;
+    fail('这个页面不能直接双击打开。',
+         '浏览器禁止从本地文件加载 ES 模块，所以场景无法启动。<br>' +
+         '请关闭本页，双击项目文件夹里的 <b>启动太阳系.bat</b>，' +
+         '它会自动启动本地服务并打开网页。');
+    return;
+  }
+
+  // 2) 脚本或资源加载失败
+  window.addEventListener('error', function (e) {
+    if (window.__solarLoadBlocked) return;
+    var m = e.message || (e.target && e.target.src) || '资源加载失败';
+    fail('加载失败：' + m,
+         '请刷新重试；若反复失败，双击 <b>启动太阳系.bat</b> 重新启动。');
+  }, true);
+  window.addEventListener('unhandledrejection', function (e) {
+    if (window.__solarLoadBlocked) return;
+    var r = e.reason;
+    fail('加载失败：' + ((r && r.message) || r || '未知错误'),
+         '请刷新重试；若反复失败，双击 <b>启动太阳系.bat</b> 重新启动。');
+  });
+
+  // 3) 兜底超时：任何一步卡住，也不会永远显示“正在启动…”
+  setTimeout(function () {
+    fail('启动超时（30 秒）。',
+         '请刷新重试；若反复失败，双击 <b>启动太阳系.bat</b> 重新启动。');
+  }, 30000);
+})();
+</script>
+<script type="module" src="src/app.js"></script>
+</body>
+</html>
