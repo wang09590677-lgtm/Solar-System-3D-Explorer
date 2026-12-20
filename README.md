@@ -1,116 +1,138 @@
-# 太阳系探秘
+# Solar System 3D Explorer
 
-浏览器里就能运行的太阳系 3D 实时沙盒：真实轨道星历、可切换的两种尺度、32 个真实探测器任务航线、空间站机械臂操控，以及可以亲自驾驶的「神龙X」空天飞行器——从重型火箭发射入轨开始，一直飞到太阳系任意一颗星球旁边的环绕轨道。
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![Built with Three.js](https://img.shields.io/badge/Built%20with-Three.js-blue)](https://threejs.org/)
+[![Runs in the browser](https://img.shields.io/badge/Runtime-Browser-green)](https://github.com/wang09590677-lgtm/Solar-System-3D-Explorer)
 
-纯前端 + 本地静态服务器，无需构建、无需后端、无需联网。
+An interactive 3D solar-system sandbox that runs entirely in the browser: real ephemerides, two scale modes, 32 real spacecraft missions, hands-on space-station robotic-arm control, and a flyable **Shenlong-X** aerospace vehicle — from a heavy-lift rocket launch into orbit all the way to a circular orbit around any planet or moon you choose.
 
-![主界面](docs/screenshots/overview.png)
+Pure front end plus a tiny local static server. No build step, no backend, and no runtime internet access required.
 
-| 神龙X 驾驶 · 近地轨道 | 重型火箭 CZ-12B-H 发射入轨过场 |
+*Chinese documentation: [README_CN.md](README_CN.md)*
+
+![Main view](docs/screenshots/overview.png)
+
+| Shenlong-X in low Earth orbit | CZ-12B-H launch-to-orbit cutscene |
 | --- | --- |
-| ![神龙X 驾驶](docs/screenshots/pilot.png) | ![发射过场](docs/screenshots/cutscene.png) |
+| ![Shenlong-X flight](docs/screenshots/pilot.png) | ![Launch cutscene](docs/screenshots/cutscene.png) |
 
-## ✨ 功能
+---
 
-### 天体与星历
-- 太阳 + 8 大行星 + 22 颗卫星 + 2 颗矮行星（谷神星、冥王星），轨道参数取自 NASA/JPL Planetary Fact Sheet，按当前时间实时推算位置，公转/自转遵循统一的时间公式。
-- **两种尺度模式**：观测模式（行星按视觉比例放大，便于观赏）与真实比例（按真实半径/距离压缩到天文单位量级），一键切换。
-- 多种预设视角（内太阳系 / 外太阳系 / 全景 / 逐行星），聚焦天体后可环绕观察、查看数据与简介；行星贴图 8K、土星环、木星大红斑与云带、太阳表面活动一应俱全。
+## ✨ Features
 
-### 探测器
-- 32 个真实探测器：旅行者 1/2 号、新视野号、先驱者 10/11 号、帕克太阳探测器、朱诺号、卡西尼号、伽利略号、欧罗巴快船、露西号、灵神星号、毅力号、好奇号、嫦娥五号、嫦娥四号、月船 3 号、天问一号、国际空间站、中国空间站……
-- 真实任务航线（发射 → 引力弹弓 → 飞掠 → 入轨）按时间轴回放，可查看每个节点的日期与事件；详情页附 NASA/JPL 实拍照片与任务链接。
+### Bodies and ephemerides
+- Sun + 8 planets + 22 moons + 2 dwarf planets (Ceres and Pluto). Orbital elements come from the NASA/JPL Planetary Fact Sheet; positions are computed for the current time, with a single unified rotation-time formula.
+- **Two scale modes**: *Observational* (planets visually enlarged for exploration) and *True Scale* (real radii and distances compressed to an AU-scale scene), switchable with one click.
+- Preset views for the inner solar system, outer solar system, full-system overview, and individual planets. Focus any body to orbit it, inspect data, and read its profile. 8K planet maps, Saturn's rings, Jupiter's Great Red Spot and cloud belts, and solar surface activity are all included.
 
-### 空间站操控（ISS / 中国空间站）
-- 进入操控模式后可在轨道上近观空间站，**左右机械臂逐关节操控**（肩偏航/肩俯仰/肘/腕），带真实几何的**碰撞保护**——臂杆或末端接近舱体/太阳翼会立即停住，不会穿模。
-- 点击任意**舱室**在右侧面板查看介绍，可随时返回空间站整体介绍；空间站本身不再自转，只沿轨道绕地球运行。
+### Spacecraft missions
+- 32 real spacecraft: Voyager 1/2, New Horizons, Pioneer 10/11, Parker Solar Probe, Juno, Cassini, Galileo, Europa Clipper, Lucy, Psyche, Perseverance, Curiosity, Chang'e 5, Chang'e 4, Chandrayaan-3, Tianwen-1, the ISS, Tiangong, and more.
+- Mission trajectories (launch → gravity assist → flyby → orbit insertion) replay on a timeline, with dates and events at each node. Detail pages include NASA/JPL imagery and mission links.
 
-### 神龙X 驾驶
-- 点击右上角「🚀 驾驶神龙X」进入发射流程：
-  1. **重型火箭 CZ-12B-H 发射入轨过场**（约 93 秒，可点右上角「跳过发射」）：点火序列 → 推力爬升 → 起飞离塔 → 稠密大气层 → 最大动压 → 稀薄大气层 → 卡门线 → 主发动机关机 → 一二级分离 → 二级真空发动机点火 → 双屏（一级返场回收 / 整流罩分离 → 神龙X 载荷脱离 → 载荷入轨）→ 任务完成。
-  2. **在轨驾驶**：入轨后太阳翼折叠、能源为 0，需先点「展开太阳翼充电」（约 10 秒充满）才能操控。
-     - `W A S D` 姿控平移，`Q E` 偏航、`R F` 俯仰、`Z C` 滚转，`空格` 主发动机；
-     - 推力恒定 → 加速度恒定，速度线性增大；太空无阻力，松开后惯性保持；姿控转向同样恒定角加速度，松开后反向点火线性制动；
-     - 进入天体引力范围后叠加引力加速度；各天体环绕轨道均按约 **5 分钟一圈**定标；
-     - **追随视角**：视线始终跟着机头指向；按住鼠标左键拖拽可环视四周，松开自动回到追尾视角；滚轮调距离。
-     - 选择任意行星/卫星作目标点「启航」：自主巡航 → 掉头反推制动 → 切入目标临近圆轨道环绕。
-     - 继承自调试版的机构：机械臂收放/入舱、太阳翼折叠、能源舱分离与对接、姿态参考环、姿态仪与 HUD。
+### Space-station control (ISS / Tiangong)
+- Enter control mode to inspect the station up close in orbit and drive **both robotic arms joint by joint** (shoulder yaw/pitch, elbow, wrist).
+- Real-geometry **collision protection** stops an arm segment or end effector the instant it approaches a module or solar array — no clipping through the hull.
+- Click any **module** to read its description in the right-hand panel, then return to the overall station profile at any time. The station itself does not spin; it only follows its orbit around Earth.
 
-### 其他
-- 左侧一级 / 二级目录：天体、探测器、尺度模式、距离测量、显示选项、时间速度；时间可暂停/加速，随时「遥望地球」。
-- 距离测量（两点间距离）、显示选项（标签、轨道线、航线等开关）集中管理。
-- 木星 / 土星细节视图（大红斑、极光、星环）由同一套源码提供。
-- **中英双语**：顶栏右上角 `EN / 中` 按钮一键切换，界面、天体/探测器详情、空间站操控面板、神龙X HUD 与发射过场字幕同步切换；选择保存在浏览器本地，下次打开自动沿用。未翻译的少量内容自动回退中文，不会出现空白。
+### Shenlong-X flight
+- Click **🚀 Pilot Shenlong-X** in the top bar to begin:
+  1. **CZ-12B-H heavy-lift rocket launch cutscene** (~93 s, skippable): ignition sequence → thrust ramp → tower clear → dense atmosphere → max-Q → upper atmosphere → Kármán line → main engine cutoff → stage separation → second-stage vacuum ignition → split screen (booster recovery / fairing separation → payload release → orbit insertion) → mission complete.
+  2. **In-orbit flight**: after insertion the solar arrays are folded and energy is at zero. Deploy them and charge for about 10 seconds before the controls unlock.
+     - `W A S D` translation, `Q/E` yaw, `R/F` pitch, `Z/C` roll, `Space` main engine.
+     - Constant thrust → constant acceleration → linear velocity growth. Space has no drag, so velocity persists when you let go. Attitude control uses the same model, with reverse thrust braking linearly to a stop.
+     - Newtonian gravity is added inside a body's influence. Every orbit is calibrated to roughly **5 minutes per revolution**.
+     - **Chase camera**: the view follows the vehicle's nose direction. Hold the left mouse button to look around; release to smoothly return to the trailing camera. The scroll wheel changes distance.
+     - Pick any planet or moon as a destination and press **Set Sail**: autonomous cruise → retrograde braking → insertion into a near-circular orbit around the target.
+     - Mechanisms inherited from the debug build: arm stow/deploy, solar-array folding, energy-module separation and docking, attitude reference rings, attitude indicator, and HUD.
 
-## 🚀 运行
+### Extras
+- Two-level left navigation: Bodies, Spacecraft, Scale Modes, Distance Measurement, Display Options, and Time Speed. Time can be paused or accelerated; "Look at Earth" is always one click away.
+- Point-to-point distance measurement and display toggles (labels, orbit lines, mission routes, etc.) are grouped in one place.
+- Dedicated Jupiter and Saturn detail views (Great Red Spot, aurorae, rings) are built from the same source tree.
+- **English / Chinese UI**: use the `EN / 中` button in the top bar. The interface, body and spacecraft profiles, station-control panels, Shenlong-X HUD, and launch-cutscene subtitles all switch together. The choice is saved locally and restored on the next visit. Any untranslated text falls back to Chinese instead of going blank.
 
-**环境要求**：Chrome / Edge（需支持 WebGL2 与 ES Modules）；Python 3（仅用来起一个本地静态服务器）。
+---
+
+## 🚀 Quick start
+
+**Requirements**: Chrome or Edge with WebGL2 and ES Modules; Python 3 (only used to serve static files).
 
 ```bash
-# 方式一：命令行启动（默认端口 8791，第一个位置参数即端口）
+# The first positional argument is the port (8791 in this example)
 python server.py 8791
 
-# 然后浏览器打开
+# Then open
 # http://127.0.0.1:8791/index.html
 ```
 
-Windows 下也可以直接双击 **`启动太阳系.bat`**（会自动寻找 Python 并打开浏览器）。
+On Windows you can also double-click **`启动太阳系.bat`**; it locates Python and opens the browser for you.
 
-> ⚠️ 不要直接双击 `index.html`（`file://` 协议下浏览器会因 CORS 拦截 ES Module 与纹理加载）。必须经由本地 HTTP 服务访问。
-> 首次加载包含约 300 MB 的模型与 8K 贴图，请耐心等待进度条走完。
+> ⚠️ Do not open `index.html` directly with `file://` — browsers block ES modules and texture loading with CORS. Always use the local HTTP server.
+> The first load includes roughly 300 MB of models and 8K textures, so allow the progress bar to finish.
 
-## 🎮 操作速查
+---
 
-| 场景 | 操作 |
+## 🎮 Controls
+
+| Context | Controls |
 | --- | --- |
-| 全局 | 左键拖拽旋转 · 右键拖拽平移 · 滚轮缩放（以鼠标位置为中心） |
-| 左侧目录 | 点一级分类在右侧展开二级面板；点天体/探测器聚焦并查看简介 |
-| 空间站操控 | 左侧面板选择机械臂关节/舱室；选中舱室后右侧显示舱室介绍，可返回整体介绍 |
-| 神龙X 驾驶 | `WASD` 平移 · `Q/E` 偏航 · `R/F` 俯仰 · `Z/C` 滚转 · `空格` 主发 · `Esc` 退出；鼠标拖拽环视、松开回正 |
+| Global | Left-drag to orbit · right-drag to pan · scroll to zoom (toward the cursor) |
+| Left navigation | Click a top-level category to expand its panel; click a body or spacecraft to focus and read its profile |
+| Station control | Select an arm joint or module in the left panel; selecting a module shows its description on the right, with a button to return to the station overview |
+| Shenlong-X | `WASD` translate · `Q/E` yaw · `R/F` pitch · `Z/C` roll · `Space` main engine · `Esc` exit; drag to look around, release to recenter |
 
-## 📁 目录结构
+---
+
+## 📁 Project layout
 
 ```
-index.html                  主页面（importmap 映射 three → vendor/）
-styles.css                  全局样式
-server.py                   本地静态服务器（多线程，避免并发加载被拒）
-启动太阳系.bat               Windows 一键启动脚本
+index.html                  Main page (importmap maps three → vendor/)
+styles.css                  Global styles
+server.py                   Local multithreaded static server
+启动太阳系.bat               Windows one-click launcher
 src/
-  app.js                    应用主控：目录/面板/选择/相机/主循环
-  scene.js                  场景与天体构建、尺度模式、星历
-  data.js                   行星/卫星/探测器数据
-  ephemeris.js / dynamics.js / leo-orbit.js   轨道与位置推算
-  pilot.js                  神龙X 驾驶模式（飞行动力学、导航、相机、过场接入）
-  shenlongx-detail.js       神龙X 模型细节（机构、太阳翼、机械臂、喷流）
-  station-control.js        空间站操控（机械臂关节、碰撞检测、舱室）
-  jupiter-view.js / saturn-ring.js / sun-code.js / jupiter-code.js   行星细节
-  info/                     详情页文案数据
-  spacecraft-models.js / spacecraft-events.js   探测器模型与任务事件
-models/                     行星/卫星/空间站/神龙X 的 GLB 模型（8K 贴图内嵌）
-textures/                   行星、卫星、星空、探测器照片等贴图
-vendor/                     Three.js r160 及官方 addons（OrbitControls / GLTFLoader / DRACO）
+  app.js                    App controller: navigation, panels, selection, camera, main loop
+  scene.js                  Scene and body construction, scale modes, ephemerides
+  data.js                   Planet / moon / spacecraft data
+  ephemeris.js / dynamics.js / leo-orbit.js   Orbit and position calculations
+  pilot.js                  Shenlong-X flight mode (dynamics, navigation, camera, cutscene bridge)
+  shenlongx-detail.js       Shenlong-X model mechanisms (arrays, arm, engine plumes)
+  station-control.js        Station control (arm joints, collision detection, modules)
+  jupiter-view.js / saturn-ring.js / sun-code.js / jupiter-code.js   Planet details
+  info/                     Detail-page content data
+  spacecraft-models.js / spacecraft-events.js   Spacecraft models and mission events
+  i18n.js / i18n/           English/Chinese dictionaries and dynamic DOM translation
+models/                     GLB models for planets, moons, stations, and Shenlong-X (8K maps embedded)
+textures/                   Planet, moon, starfield, and spacecraft imagery
+vendor/                     Three.js r160 and official addons (OrbitControls / GLTFLoader / DRACO)
 航天飞行器/
-  重型火箭_发射入轨_过场动画.html   发射入轨过场（自包含页面，驾驶神龙X 时作为覆盖层播放）
-tools/                      开发期脚本（无头截图、资源转换、校验等，非运行必需）
-docs/screenshots/           README 截图
+  重型火箭_发射入轨_过场动画.html   Self-contained launch cutscene, played as an overlay during flight
+tools/                      Development scripts (headless screenshots, asset conversion, checks)
+docs/screenshots/           README screenshots
 ```
 
-## 🔧 技术要点
+---
 
-- **Three.js r160**（本地 `vendor/`，通过 importmap 引入），ES Modules，零构建。
-- 行星本体使用 GLB 模型 + 内嵌 PBR 贴图；卫星使用 8K 贴图 + 法线/高光；土星环使用自定义环着色。
-- 全场景环绕/平移/缩放统一由 OrbitControls 管理；切换聚焦时以 0.9 秒 smoothstep 补间相机并锁定缩放。
-- 星历：行星/卫星按开普勒轨道要素实时求解；探测器按真实任务时间线 + 引力弹弓航线插值。
-- 神龙X 飞行动力学：恒定推力积分 + 牛顿引力（各天体按 5 分钟圆轨道定标 μ）+ 圆轨道环绕约束；发射段由 `航天飞行器/重型火箭_发射入轨_过场动画.html` 以 iframe 覆盖层播放（独立渲染器 + 高精度程序化火箭模型 + 内嵌神龙X 载荷模型），完成后 postMessage 交给主应用切入在轨驾驶。
-- 空间站机械臂防穿模：射线奇偶法（Möller–Trumbore，互相垂直两方向各数一次交点，均为奇数判定在舱体内）+ 网格 AABB 粗筛，逐 4° 步进，第一命中即停。
+## 🔧 Technical notes
 
-## 📜 素材与版权说明
+- **Three.js r160** from local `vendor/`, loaded through an importmap. ES Modules, zero build.
+- Planet bodies use GLB models with embedded PBR maps; moons use 8K maps with normal/specular detail; Saturn's rings use a custom ring shader.
+- Orbit/pan/zoom is handled by OrbitControls. Focus transitions use a 0.9 s smoothstep camera tween with a locked scale.
+- Ephemerides: planets and moons are solved from Keplerian elements in real time; spacecraft follow real mission timelines with gravity-assist route interpolation.
+- Shenlong-X dynamics: constant-thrust integration + Newtonian gravity (μ calibrated so every body has a 5-minute circular orbit) + near-circular orbit constraint. The launch segment is a self-contained iframe page with an independent renderer, a procedural high-detail rocket, and an embedded Shenlong-X payload model; it hands control back to the main app through `postMessage` when finished.
+- Station arm collision guard: ray-parity testing (Möller–Trumbore, two mutually perpendicular rays, both must cross an odd number of faces) with mesh-AABB broad phase, stepped in 4° increments and stopped at the first hit.
+- Bilingual runtime: Chinese source strings are dictionary keys, with a MutationObserver layer for dynamic DOM and long-key partial replacement for composed HUD strings. Missing translations fall back to Chinese.
 
-- 行星/卫星科学数据、星历：NASA/JPL Planetary Fact Sheet、IAU、NASA Eyes on the Solar System 等公开资料。
-- 贴图、探测器照片与 3D 模型来自 NASA/JPL、Solar System Scope 等公开渠道，仅作非商业的学习与演示用途，版权归原作者所有。如相关权利人认为使用不当，请联系删除。
-- 本项目源代码以 **MIT License** 开源，详见 [LICENSE](LICENSE)。
+---
 
-## ⚠️ 未收录内容
+## 📜 Assets and credits
 
-以下体积过大的单文件演示页与源素材未纳入 Git 仓库（可运行本项目不需要它们）：
-`ISS_照片写实版.html`（131 MB）、`天宫_照片写实版.html`、`神龙X_调试版.html`、`jupiter-standalone.html`、`行星_动态16K/`（约 590 MB 源模型）、`assets_dl/` 与 `assets_src/` 下载缓存、`shots/` 开发截图。
+- Planetary and moon science data / ephemerides: NASA/JPL Planetary Fact Sheet, IAU, NASA Eyes on the Solar System, and other public sources.
+- Textures, spacecraft imagery, and 3D models come from public channels including NASA/JPL and Solar System Scope. They are used for non-commercial learning and demonstration only; copyright remains with their respective owners. Contact the author if any use is inappropriate.
+- Source code is released under the **MIT License** — see [LICENSE](LICENSE).
+
+---
+
+## ⚠️ Not included in this repository
+
+The following oversized standalone demo pages and source assets are intentionally excluded (they are not required to run the project): `ISS_照片写实版.html` (131 MB), `天宫_照片写实版.html`, `神龙X_调试版.html`, `jupiter-standalone.html`, `行星_动态16K/` (~590 MB of source models), the `assets_dl/` and `assets_src/` download caches, and development screenshots in `shots/`.
