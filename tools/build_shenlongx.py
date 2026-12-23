@@ -7,7 +7,7 @@ import base64
 import re
 from pathlib import Path
 
-ROOT = Path(r"D:\workbuddy\2026-11-25-20-47-04")
+ROOT = Path(r"D:\自研游戏\太阳系")
 SRC = ROOT / "航天飞行器/神龙X_导入包_20261211/01_core/神龙X_照片写实版.html"
 TPL = ROOT / "tools/shenlongx_template_dev.html"
 OUT = ROOT / "神龙X_调试版.html"

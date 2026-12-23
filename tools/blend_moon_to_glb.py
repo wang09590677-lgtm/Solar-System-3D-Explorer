@@ -15,7 +15,7 @@ import json
 import struct
 from mathutils import Vector
 
-ROOT = r"D:\workbuddy\2026-11-25-20-47-04"
+ROOT = r"D:\自研游戏\太阳系"
 SRC = os.path.join(ROOT, "行星_动态16K", "月球月亮星球3D模型素材有贴图", "moon.blend")
 DST = os.path.join(ROOT, "models", "moon.glb")
 IMG = os.path.join(ROOT, "行星_动态16K", "月球月亮星球3D模型素材有贴图", "textures", "8k_moon.jpg")
