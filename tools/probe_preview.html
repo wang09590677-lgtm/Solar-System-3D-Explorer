@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Probe Model Preview</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three.module.js",
+    "three/addons/": "/vendor/"
+  }
+}
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; overflow: hidden; font-family: sans-serif; }
+  #tag { position: fixed; left: 14px; top: 10px; color: #9fd0ff; font-size: 20px; font-weight: bold; z-index: 10; text-shadow: 0 1px 3px #000; }
+  #sub { position: fixed; left: 14px; bottom: 10px; color: #aabbcc; font-size: 14px; z-index: 10; }
+</style>
+</head>
+<body>
+<div id="tag">loading...</div>
+<div id="sub"></div>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from '/vendor/GLTFLoader.js';
+import { DRACOLoader } from '/vendor/DRACOLoader.js';
+import { KTX2Loader } from '/vendor/loaders/KTX2Loader.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.1;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1020);
+const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.001, 1000);
+
+// 环境反射（模拟太阳光 + 太空暗背景 + 柔和反照）
+const es = new THREE.Scene();
+const domeGeo = new THREE.SphereGeometry(10, 32, 16);
+const dc = domeGeo.attributes.position;
+const cols = new Float32Array(dc.count * 3);
+for (let i = 0; i < dc.count; i++) {
+  const y = dc.getY(i) / 10;
+  const k = (y + 1) * 0.5;
+  cols[i*3] = 0.06 + 0.12*k; cols[i*3+1] = 0.08 + 0.14*k; cols[i*3+2] = 0.14 + 0.2*k;
+}
+domeGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+es.add(new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true })));
+const sunBall = new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(5, 4.7, 4.0) }));
+sunBall.position.set(6, 5, 5); es.add(sunBall);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(es, 0.05).texture;
+
+scene.add(new THREE.HemisphereLight(0xbfd4ff, 0x3a3228, 1.0));
+const key = new THREE.DirectionalLight(0xfff4e2, 3.2);
+key.position.set(4, 5, 6); scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fc4ff, 1.1);
+rim.position.set(-5, 2, -4); scene.add(rim);
+
+const holder = new THREE.Group();
+scene.add(holder);
+
+const ktx2 = new KTX2Loader().setTranscoderPath('/vendor/basis/').detectSupport(renderer);
+function makeLoader() {
+  const draco = new DRACOLoader();
+  draco.setDecoderPath('/vendor/draco/');
+  draco.setDecoderConfig({ type: 'wasm' });
+  draco.setWorkerLimit(2);
+  const loader = new GLTFLoader();
+  loader.setDRACOLoader(draco);
+  loader.setKTX2Loader(ktx2);
+  return { loader, draco };
+}
+
+let currentUrl = '';
+window.loadModelUrl = async (url, label) => {
+  currentUrl = url;
+  // 清空旧模型
+  while (holder.children.length) {
+    const c = holder.children.pop();
+    holder.remove(c);
+  }
+  const { loader, draco } = makeLoader();
+  const gltf = await new Promise((res, rej) => loader.load(url, res, undefined, rej));
+  draco.dispose();
+  const root = gltf.scene;
+  root.updateMatrixWorld(true);
+  // 居中并缩放到跨度 2.4
+  const box = new THREE.Box3().setFromObject(root);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const span = Math.max(size.x, size.y, size.z) || 1;
+  const wrap = new THREE.Group();
+  root.position.sub(center);
+  wrap.add(root);
+  wrap.scale.setScalar(2.4 / span);
+  holder.add(wrap);
+
+  let tris = 0, meshes = 0, missingTex = 0;
+  root.traverse((o) => {
+    if (o.isMesh) {
+      meshes++;
+      const g = o.geometry;
+      tris += g.index ? g.index.count / 3 : (g.attributes.position ? g.attributes.position.count / 3 : 0);
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m && (m.metalness || 0) > 0.8 && !(m.map && !m.roughnessMap)) m.envMapIntensity = 0.9;
+      }
+    }
+  });
+  camera.position.set(2.4, 1.55, 3.4).multiplyScalar(0.88);
+  camera.lookAt(0, 0, 0);
+  camera.near = 0.01; camera.far = 200; camera.updateProjectionMatrix();
+  renderer.render(scene, camera);
+  document.getElementById('tag').textContent = label || url;
+  document.getElementById('sub').textContent = `tris=${Math.round(tris)} meshes=${meshes} size=${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}`;
+  return { label, meshes, tris: Math.round(tris), size: [size.x, size.y, size.z].map(v => +v.toFixed(3)) };
+};
+window.__ready = true;
+</script>
+</body>
+</html>

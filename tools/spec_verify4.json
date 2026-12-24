@@ -1,0 +1,66 @@
+{
+ "width": 1440,
+ "height": 900,
+ "initWaitMs": 20000,
+ "gpu": true,
+ "initExpr": "\nwindow.__hideUI = () => {\n  for (const sel of ['#sidebar', '#nav-sub', '#nav-root', '#info-panel', '#detail-page', '#view-presets', '#topbar', '#bottom-bar']) {\n    document.querySelectorAll(sel).forEach(el => el.style.setProperty('display', 'none', 'important'));\n  }\n};\nwindow.__worldRadius = (obj) => {\n  obj.updateMatrixWorld(true);\n  const bb = { minX: 1e9, minY: 1e9, minZ: 1e9, maxX: -1e9, maxY: -1e9, maxZ: -1e9 };\n  const p = obj.position.clone();\n  obj.traverse(o => {\n    if (!o.isMesh || !o.visible || !o.geometry || o.material?.transparent) return;\n    if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();\n    const b = o.geometry.boundingBox;\n    for (const x of [b.min.x, b.max.x]) for (const y of [b.min.y, b.max.y]) for (const z of [b.min.z, b.max.z]) {\n      const v = p.set(x, y, z).clone().applyMatrix4(o.matrixWorld);\n      bb.minX = Math.min(bb.minX, v.x); bb.minY = Math.min(bb.minY, v.y); bb.minZ = Math.min(bb.minZ, v.z);\n      bb.maxX = Math.max(bb.maxX, v.x); bb.maxY = Math.max(bb.maxY, v.y); bb.maxZ = Math.max(bb.maxZ, v.z);\n    }\n  });\n  const sx = bb.maxX - bb.minX, sy = bb.maxY - bb.minY, sz = bb.maxZ - bb.minZ;\n  return Math.max(sx, sy, sz) * 0.5;\n};\nwindow.__pose = (id, opts = {}) => {\n  window.__hideUI();\n  const app = window.__app;\n  const sc = app.scene;\n  app._testPauseLoop = true;\n  app.flyTo = null;\n  app.followId = null;\n  let entry = sc.bodies.get(id) || sc.spacecrafts.find(s => s.data.id === id);\n  if (!entry) return { error: 'not found ' + id };\n  const isSc = !sc.bodies.get(id);\n  sc.focusId = id;\n  app.controls.enableDamping = false;\n  sc.update(0.016);\n  sc.scene.updateMatrixWorld(true);\n\n  const tp = entry.group.position.clone();\n  const cam = sc.camera;\n  cam.fov = opts.fov || 50;\n  cam.updateProjectionMatrix();\n\n  const R = opts.R || (isSc ? window.__worldRadius(entry.body || entry.group) : window.__worldRadius(entry.mesh));\n  const sunDir = tp.clone().multiplyScalar(-1).normalize();\n  const upW = new cam.position.constructor(0, 1, 0);\n  let side = new cam.position.constructor().crossVectors(sunDir, upW);\n  if (side.lengthSq() < 1e-6) side.set(1, 0, 0);\n  side.normalize();\n  const up2 = new cam.position.constructor().crossVectors(side, sunDir).normalize();\n  const phase = (opts.phaseDeg !== undefined ? opts.phaseDeg : 30) * Math.PI / 180;\n  const elev = (opts.elevDeg || 0) * Math.PI / 180;\n  const dir = sunDir.clone().multiplyScalar(Math.cos(phase)).addScaledVector(side, Math.sin(phase));\n  dir.multiplyScalar(Math.cos(elev)).addScaledVector(up2, Math.sin(elev)).normalize();\n\n  const distMul = opts.distMul || 2.6;\n  const dist = R * distMul;\n  for (let i = 0; i < 3; i++) {\n    sc.update(0.033);\n    cam.position.copy(tp).addScaledVector(dir, dist);\n    app.controls.target.copy(tp);\n    app.controls.update();\n  }\n  sc.scene.updateMatrixWorld(true);\n  sc.renderer.render(sc.scene, cam);\n  const info = { id, R: +R.toFixed(5), dist: +dist.toFixed(5), rVisual: entry.rVisual, meshScale: entry.mesh ? +entry.mesh.scale.x.toFixed(5) : null };\n  if (id === 'phobos' || id === 'deimos' || id === 'amalthea' || id === 'mimas' || id === 'proteus') {\n    info.fillLight = sc._fillLight ? +sc._fillLight.intensity.toFixed(2) : null;\n  }\n  return info;\n};\nwindow.__moonZoomTest = (id) => {\n  window.__hideUI();\n  const app = window.__app, sc = app.scene;\n  app._testPauseLoop = true;\n  // Use real focusOn\n  app.focusOn(id);\n  app.flyTo = null;\n  sc.focusId = id;\n  sc.update(0.016);\n  const b = sc.bodies.get(id);\n  const cam = sc.camera;\n  cam.fov = 50; cam.updateProjectionMatrix();\n  app.controls.enableDamping = false;\n  // Position camera along initial focus direction at focus distance (rVisual*4.6)\n  const tp = b.group.position.clone();\n  const initDir = cam.position.clone().sub(tp);\n  if (initDir.lengthSq() < 1e-12) initDir.set(1, 0.3, 1);\n  initDir.normalize();\n  const putCam = (d) => {\n    for (let i = 0; i < 3; i++) {\n      sc.update(0.033);\n      cam.position.copy(b.group.position).addScaledVector(initDir, d);\n      app.controls.target.copy(b.group.position);\n      app.controls.update();\n    }\n    sc.scene.updateMatrixWorld(true);\n  };\n  const initR = b.rVisual;\n  const initD = initR * 4.6;\n  putCam(initD);\n  sc.renderer.render(sc.scene, cam);\n  const beforePx = (initR / initD) / Math.tan(25 * Math.PI / 180) * 900;\n  // Simulate 15 wheel-up ticks on the real canvas element\n  const dom = sc.renderer.domElement;\n  const domRect = dom.getBoundingClientRect();\n  for (let k = 0; k < 15; k++) {\n    dom.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, clientX: domRect.width / 2, clientY: domRect.height / 2, bubbles: true, cancelable: true }));\n  }\n  for (let i = 0; i < 4; i++) {\n    sc.update(0.033);\n    app.controls.target.copy(b.group.position);\n    app.controls.update();\n  }\n  const camDAfter = cam.position.distanceTo(b.group.position);\n  sc.renderer.render(sc.scene, cam);\n  return { id, initR: +initR.toFixed(5), initD: +initD.toFixed(5), camDAfterWheel: +camDAfter.toFixed(5), rVisualAfter: +b.rVisual.toFixed(5), minDistRatio: +(camDAfter / b.rVisual).toFixed(3), screenHeightFractionAfter: +((b.rVisual / camDAfter) / Math.tan(25 * Math.PI / 180)).toFixed(3) };\n};\n\"true\";\n\n;(() => { const a = window.__app; if (a) { a._testPauseLoop = true; if (a.controls) a.controls.enableDamping = false; } return !!a; })()",
+ "steps": [
+  {
+   "name": "v_earth_day",
+   "expr": "window.__pose('earth', {phaseDeg: 20, elevDeg: 12, distMul: 2.6})",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "v_mars",
+   "expr": "window.__pose('mars', {phaseDeg: 24, elevDeg: 14, distMul: 2.5})",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "v_venus",
+   "expr": "window.__pose('venus', {phaseDeg: 28, elevDeg: 10, distMul: 2.5})",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "v_phobos_wheel",
+   "expr": "window.__moonZoomTest('phobos')",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "v_deimos_wheel",
+   "expr": "window.__moonZoomTest('deimos')",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "v_proteus",
+   "expr": "window.__pose('proteus', {phaseDeg: 40, elevDeg: 15, distMul: 2.6})",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "v_neptune_rings2",
+   "expr": "window.__pose('neptune', {phaseDeg: 40, elevDeg: 24, distMul: 4.4})",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "v_saturn_north2",
+   "expr": "window.__pose('saturn', {phaseDeg: 28, elevDeg: 65, distMul: 2.6})",
+   "waitMs": 80,
+   "shot": true,
+   "timeoutMs": 60000
+  }
+ ],
+ "outDir": "D:\\自研游戏\\太阳系\\shots\\verify4"
+}

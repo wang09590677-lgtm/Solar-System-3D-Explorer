@@ -204,7 +204,7 @@ export const MOONS = [
 export const SPACECRAFT = [
   // ── 星际空间 ──────────────────────────────────────────────
   {
-    id: 'voyager1', name: '旅行者1号', en: 'Voyager 1', status: 'interstellar',
+    id: 'voyager1', model: 'models/probes/voyager1.glb', name: '旅行者1号', en: 'Voyager 1', status: 'interstellar',
     anchor: { au: 165.0, lon: 35.0, lat: 35.0 }, color: '#ff6b6b',
     launched: '1977-09-05',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -213,7 +213,7 @@ export const SPACECRAFT = [
     link: 'https://voyager.jpl.nasa.gov/mission/status/',
   },
   {
-    id: 'voyager2', name: '旅行者2号', en: 'Voyager 2', status: 'interstellar',
+    id: 'voyager2', model: 'models/probes/voyager2.glb', name: '旅行者2号', en: 'Voyager 2', status: 'interstellar',
     anchor: { au: 138.0, lon: 290.0, lat: -35.0 }, color: '#ffa94d',
     launched: '1977-08-20',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -223,7 +223,7 @@ export const SPACECRAFT = [
   },
   // ── 柯伊伯带 / 日球层边缘 ──────────────────────────────────
   {
-    id: 'newhorizons', name: '新视野号', en: 'New Horizons', status: 'kuiper',
+    id: 'newhorizons', model: 'models/probes/newhorizons.glb', name: '新视野号', en: 'New Horizons', status: 'kuiper',
     anchor: { au: 57.0, lon: 215.0, lat: 5.0 }, color: '#ff4d6d',
     launched: '2006-01-19',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -232,7 +232,7 @@ export const SPACECRAFT = [
     link: 'https://pluto.jhuapl.edu/',
   },
   {
-    id: 'pioneer10', name: '先驱者10号', en: 'Pioneer 10', status: 'distant',
+    id: 'pioneer10', model: 'models/probes/pioneer10.glb', name: '先驱者10号', en: 'Pioneer 10', status: 'distant',
     anchor: { au: 132.0, lon: 287.0, lat: 12.0 }, color: '#9775fa',
     launched: '1972-03-02',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -241,7 +241,7 @@ export const SPACECRAFT = [
     link: 'https://nssdc.gsfc.nasa.gov/nmc/spacecraft/display.action?id=1972-012A',
   },
   {
-    id: 'pioneer11', name: '先驱者11号', en: 'Pioneer 11', status: 'distant',
+    id: 'pioneer11', model: 'models/probes/pioneer11.glb', name: '先驱者11号', en: 'Pioneer 11', status: 'distant',
     anchor: { au: 95.0, lon: 310.0, lat: 8.0 }, color: '#b197fc',
     launched: '1973-04-06',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -251,7 +251,7 @@ export const SPACECRAFT = [
   },
   // ── 外太阳系（仍在黄道面附近运行） ──────────────────────────
   {
-    id: 'bepicolombo', name: '贝皮科伦坡', en: 'BepiColombo', status: 'enroute',
+    id: 'bepicolombo', model: 'models/probes/bepicolombo.glb', name: '贝皮科伦坡', en: 'BepiColombo', status: 'enroute',
     anchor: { au: 0.42, lon: 195.0, lat: 6.0 }, color: '#96e6f7',
     launched: '2018-10-20',
     launchSite: 'kourou',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -260,7 +260,7 @@ export const SPACECRAFT = [
     link: 'https://www.esa.int/Science_Exploration/Space_Science/BepiColombo',
   },
   {
-    id: 'juice', name: '木卫冰月探测器', en: 'JUICE', status: 'enroute',
+    id: 'juice', model: 'models/probes/juice.glb', name: '木卫冰月探测器', en: 'JUICE', status: 'enroute',
     anchor: { au: 1.45, lon: 55.0, lat: -4.0 }, color: '#b2f2bb',
     launched: '2023-04-14',
     launchSite: 'kourou',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -269,7 +269,7 @@ export const SPACECRAFT = [
     link: 'https://www.esa.int/Science_Exploration/Space_Science/Juice',
   },
   {
-    id: 'europa_clipper', name: '欧罗巴快船', en: 'Europa Clipper', status: 'enroute',
+    id: 'europa_clipper', model: 'models/probes/europa_clipper.glb', name: '欧罗巴快船', en: 'Europa Clipper', status: 'enroute',
     anchor: { au: 1.28, lon: 320.0, lat: 3.0 }, color: '#d0bfff',
     launched: '2024-10-14',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -278,7 +278,7 @@ export const SPACECRAFT = [
     link: 'https://europa.nasa.gov/',
   },
   {
-    id: 'psyche', name: '灵神星号', en: 'Psyche', status: 'enroute',
+    id: 'psyche', model: 'models/probes/psyche.glb', name: '灵神星号', en: 'Psyche', status: 'enroute',
     anchor: { au: 2.05, lon: 145.0, lat: -5.0 }, color: '#c9a0dc',
     launched: '2023-10-13',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -287,7 +287,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/psyche/',
   },
   {
-    id: 'lucy', name: '露西号', en: 'Lucy', status: 'enroute',
+    id: 'lucy', model: 'models/probes/lucy.glb', name: '露西号', en: 'Lucy', status: 'enroute',
     anchor: { au: 2.60, lon: 25.0, lat: 12.0 }, color: '#fcc419',
     launched: '2021-10-16',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -297,7 +297,7 @@ export const SPACECRAFT = [
   },
   // ── 内太阳系 ──────────────────────────────────────────────
   {
-    id: 'parker', name: '帕克太阳探测器', en: 'Parker Solar Probe', status: 'active',
+    id: 'parker', model: 'models/probes/parker.glb', name: '帕克太阳探测器', en: 'Parker Solar Probe', status: 'active',
     anchor: { au: 0.05, lon: 150.0, lat: 3.0 }, color: '#ffe066',
     launched: '2018-08-12',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -306,7 +306,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/parker-solar-probe/',
   },
   {
-    id: 'solar_orbiter', name: '太阳轨道观测器', en: 'Solar Orbiter', status: 'active',
+    id: 'solar_orbiter', model: 'models/probes/solar_orbiter.glb', name: '太阳轨道观测器', en: 'Solar Orbiter', status: 'active',
     anchor: { au: 0.72, lon: 25.0, lat: 7.0 }, color: '#ff922b',
     launched: '2020-02-10',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -315,7 +315,7 @@ export const SPACECRAFT = [
     link: 'https://www.esa.int/Science_Exploration/Space_Science/Solar_Orbiter',
   },
   {
-    id: 'dawn', name: '黎明号', en: 'Dawn', status: 'complete',
+    id: 'dawn', model: 'models/probes/dawn.glb', name: '黎明号', en: 'Dawn', status: 'complete',
     // 2018 年燃料耗尽后被留在谷神星轨道上 —— 它现在「在谷神星」。
     anchor: { host: 'ceres' }, color: '#63e6be',
     launched: '2007-09-27',
@@ -325,7 +325,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/dawn/',
   },
   {
-    id: 'juno', name: '朱诺号', en: 'Juno', status: 'active',
+    id: 'juno', model: 'models/probes/juno.glb', name: '朱诺号', en: 'Juno', status: 'active',
     // 环绕木星的高椭圆轨道 —— 位置跟着木星走。
     anchor: { host: 'jupiter' }, color: '#4dabf7',
     launched: '2011-08-05',
@@ -335,7 +335,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/juno/',
   },
   {
-    id: 'cassini', name: '卡西尼号', en: 'Cassini', status: 'complete',
+    id: 'cassini', model: 'models/probes/cassini.glb', name: '卡西尼号', en: 'Cassini', status: 'complete',
     // 2017 年受控坠入土星大气 —— 它现在「在土星」。
     anchor: { host: 'saturn' }, color: '#ffd43b',
     launched: '1997-10-15',
@@ -345,7 +345,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/cassini/',
   },
   {
-    id: 'galileo', name: '伽利略号', en: 'Galileo', status: 'complete',
+    id: 'galileo', model: 'models/probes/galileo.glb', name: '伽利略号', en: 'Galileo', status: 'complete',
     // 2003 年受控坠入木星大气 —— 它现在「在木星」。
     anchor: { host: 'jupiter' }, color: '#20c997',
     launched: '1989-10-18',
@@ -355,7 +355,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/galileo/',
   },
   {
-    id: 'mariner2', name: '水手2号', en: 'Mariner 2', status: 'complete',
+    id: 'mariner2', model: 'models/probes/mariner2.glb', name: '水手2号', en: 'Mariner 2', status: 'complete',
     anchor: { au: 0.72, lon: 130.0, lat: 1.0 }, color: '#a5d8ff',
     launched: '1962-08-27',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -364,7 +364,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/mariner-2/',
   },
   {
-    id: 'mars2020', name: '毅力号 & 天际号', en: 'Perseverance & Ingenuity', status: 'active',
+    id: 'mars2020', model: 'models/probes/mars2020.glb', name: '毅力号 & 天际号', en: 'Perseverance & Ingenuity', status: 'active',
     // 2021 年着陆火星耶泽罗陨石坑，一直在火星表面工作。
     anchor: { host: 'mars' }, color: '#ff8787',
     launched: '2020-07-30',
@@ -374,7 +374,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/mars-2020-perseverance/',
   },
   {
-    id: 'chandrayaan', name: '月船3号', en: 'Chandrayaan-3', status: 'complete',
+    id: 'chandrayaan', model: 'models/probes/chandrayaan.glb', name: '月船3号', en: 'Chandrayaan-3', status: 'complete',
     // 2023 年 8 月月球南极着陆，着陆器与月球车均在月面。
     anchor: { host: 'moon' }, color: '#f8f0fc',
     launched: '2023-07-14',
@@ -384,7 +384,7 @@ export const SPACECRAFT = [
     link: 'https://www.isro.gov.in/Chandrayaan3.html',
   },
   {
-    id: 'change5', name: '嫦娥五号', en: "Chang'e 5", status: 'complete',
+    id: 'change5', model: 'models/probes/change5.glb', name: '嫦娥五号', en: "Chang'e 5", status: 'complete',
     // ⚠️ 这里刻意区分「着陆器」与「返回器」：
     //    返回器 2020-12-16 带着样品回到地球；
     //    但轨道器/着陆器留在月球（轨道器还做过一次拓展试验）。
@@ -398,7 +398,7 @@ export const SPACECRAFT = [
     link: 'https://www.cnsa.gov.cn/english/',
   },
   {
-    id: 'hayabusa2', name: '隼鸟2号', en: 'Hayabusa2', status: 'complete',
+    id: 'hayabusa2', model: 'models/probes/hayabusa2.glb', name: '隼鸟2号', en: 'Hayabusa2', status: 'complete',
     // 2020 年把样品舱送回地球后，探测器本体继续飞往小行星 1998 KY26（2031 年抵达）。
     // returnedTo: 'earth' → 当前状态展示时**停在地球表面**（样品已在此交接），
     // 真实飞行轨迹仍由 SPACECRAFT_ROUTES 展示。
@@ -411,7 +411,7 @@ export const SPACECRAFT = [
     link: 'https://global.jaxa.jp/projects/sas/',
   },
   {
-    id: 'osirisrex', name: '欧西里斯-REx', en: 'OSIRIS-REx', status: 'complete',
+    id: 'osirisrex', model: 'models/probes/osirisrex.glb', name: '欧西里斯-REx', en: 'OSIRIS-REx', status: 'complete',
     // 样品舱 2023 年落回地球；本体改名为 OSIRIS-APEX，正在飞往小行星阿波菲斯（2029 年抵达）。
     anchor: { au: 1.75, lon: 70.0, lat: -2.0 }, returned: '2023-09-24',
     returnedTo: 'earth', color: '#ffe066',
@@ -457,7 +457,7 @@ export const SPACECRAFT = [
   // 旧数据集完全没有这些名字，而它们恰恰是最能体现「探测器现在在哪」
   // 的一类 —— 用户看到「嫦娥五号还在天上飞」时的直觉落差就来自这里。
   {
-    id: 'change4', name: '嫦娥四号 & 玉兔二号', en: "Chang'e 4 & Yutu-2", status: 'active',
+    id: 'change4', model: 'models/probes/change4.glb', name: '嫦娥四号 & 玉兔二号', en: "Chang'e 4 & Yutu-2", status: 'active',
     anchor: { host: 'moon' }, color: '#d0bfff',
     launched: '2018-12-08',
     launchSite: 'xichang',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -466,7 +466,7 @@ export const SPACECRAFT = [
     link: 'https://www.cnsa.gov.cn/english/',
   },
   {
-    id: 'apollo11', name: '阿波罗11号着陆器', en: 'Apollo 11 LM Eagle', status: 'complete',
+    id: 'apollo11', model: 'models/probes/apollo11.glb', name: '阿波罗11号着陆器', en: 'Apollo 11 LM Eagle', status: 'complete',
     anchor: { host: 'moon' }, color: '#ffec99',
     launched: '1969-07-16',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -475,7 +475,7 @@ export const SPACECRAFT = [
     link: 'https://www.nasa.gov/mission/apollo-11/',
   },
   {
-    id: 'tianwen1', name: '天问一号 & 祝融号', en: 'Tianwen-1 & Zhurong', status: 'active',
+    id: 'tianwen1', model: 'models/probes/tianwen1.glb', name: '天问一号 & 祝融号', en: 'Tianwen-1 & Zhurong', status: 'active',
     anchor: { host: 'mars' }, color: '#ff922b',
     launched: '2020-07-23',
     launchSite: 'wenchang',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -484,7 +484,7 @@ export const SPACECRAFT = [
     link: 'https://www.cnsa.gov.cn/english/',
   },
   {
-    id: 'curiosity', name: '好奇号', en: 'Curiosity', status: 'active',
+    id: 'curiosity', model: 'models/probes/curiosity.glb', name: '好奇号', en: 'Curiosity', status: 'active',
     anchor: { host: 'mars' }, color: '#74c0fc',
     launched: '2011-11-26',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -493,7 +493,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/msl-curiosity/',
   },
   {
-    id: 'opportunity', name: '机遇号', en: 'Opportunity', status: 'complete',
+    id: 'opportunity', model: 'models/probes/opportunity.glb', name: '机遇号', en: 'Opportunity', status: 'complete',
     anchor: { host: 'mars' }, color: '#a9e34b',
     launched: '2003-07-07',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -502,7 +502,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/mars-exploration-rovers-spirit-and-opportunity/',
   },
   {
-    id: 'insight', name: '洞察号', en: 'InSight', status: 'complete',
+    id: 'insight', model: 'models/probes/insight.glb', name: '洞察号', en: 'InSight', status: 'complete',
     anchor: { host: 'mars' }, color: '#ffa94d',
     launched: '2018-05-05',
     launchSite: 'vandenberg',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -511,7 +511,7 @@ export const SPACECRAFT = [
     link: 'https://science.nasa.gov/mission/insight/',
   },
   {
-    id: 'vega1', name: '织女星1号', en: 'Vega 1', status: 'complete',
+    id: 'vega1', model: 'models/probes/vega1.glb', name: '织女星1号', en: 'Vega 1', status: 'complete',
     anchor: { au: 2.10, lon: 300.0, lat: 4.0 }, color: '#e6b8af',
     launched: '1984-12-15',
     launchSite: 'baikonur',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
@@ -520,7 +520,7 @@ export const SPACECRAFT = [
     link: 'https://nssdc.gsfc.nasa.gov/nmc/spacecraft/display.action?id=1984-125A',
   },
   {
-    id: 'newview2', name: '新视野2号', en: 'New Horizons 2', status: 'complete',
+    id: 'newview2', model: 'models/probes/newview2.glb', name: '新视野2号', en: 'New Horizons 2', status: 'complete',
     anchor: { au: 3.40, lon: 265.0, lat: -8.0 }, color: '#f783ac',
     launched: 'planned',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES

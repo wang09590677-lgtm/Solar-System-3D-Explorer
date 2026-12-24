@@ -1,0 +1,10 @@
+{
+  "width": 1440, "height": 900, "initWaitMs": 26000, "gpu": true,
+  "outDir": "D:/自研游戏/太阳系/shots/perf",
+  "initExpr": "window.__benchSwitch = (ids) => new Promise((resolve) => { const app = window.__app, sc = app.scene; const r = sc.renderer; const programs0 = r.info.programs ? r.info.programs.length : -1; const frames = []; const switchT = []; let last = performance.now(); let idx = 0; let since = 0; let done = false; const step = () => { const now = performance.now(); const dt = now - last; last = now; if (done) return; frames.push(dt); since++; if (since >= 8) { since = 0; if (idx < ids.length) { const id = ids[idx++]; const t0 = performance.now(); app.focusOn(id); const callMs = performance.now() - t0; switchT.push({ id, callMs: +callMs.toFixed(1) }); } else { done = true; const s = frames.slice().sort((a, b) => a - b); resolve({ frames: frames.length, avgMs: +(frames.reduce((a, b) => a + b, 0) / frames.length).toFixed(2), p50: +s[Math.floor(s.length * 0.5)].toFixed(2), p95: +s[Math.floor(s.length * 0.95)].toFixed(2), max: +s[s.length - 1].toFixed(2), over34ms: frames.filter(f => f > 34).length, over100ms: frames.filter(f => f > 100).length, programs0, programs1: r.info.programs ? r.info.programs.length : -1, switchT }); return; } } requestAnimationFrame(step); }; requestAnimationFrame(step); }); 'ready'",
+  "steps": [
+    { "name": "bench_planets", "expr": "window.__benchSwitch(['earth','mars','jupiter','saturn','uranus','neptune','venus','mercury','pluto','moon','titan','phobos'])", "shot": false, "timeoutMs": 180000 },
+    { "name": "bench_again", "expr": "window.__benchSwitch(['earth','mars','jupiter','saturn','uranus','neptune','venus','mercury','pluto','moon','titan','phobos'])", "shot": false, "timeoutMs": 180000 },
+    { "name": "bench_probes", "expr": "window.__benchSwitch(['bepicolombo','solar_orbiter','chandrayaan','change5','change4','tianwen1','vega1','osirisrex','voyager1','cassini','juno'])", "shot": false, "timeoutMs": 180000 }
+  ]
+}

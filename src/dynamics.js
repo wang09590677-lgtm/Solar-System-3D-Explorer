@@ -163,9 +163,11 @@ export function makeEarthClouds(radius) {
         float itcz = itczW * broken;
 
         // 副热带晴空带（约 ±28°）：压低云量，形成清晰的两条"蓝色腰带"
-        float dry = exp(-pow((abs(lat) - 0.49), 2.0) * 16.0) * -0.16;
+        float _dryD = abs(lat) - 0.49;
+        float dry = exp(-_dryD * _dryD * 16.0) * -0.16;
         // 极锋风暴带（约 ±52°）：气旋串密集，云量高
-        float storm = exp(-pow((abs(lat) - 0.91), 2.0) * 7.0) * 0.20;
+        float _stD = abs(lat) - 0.91;
+        float storm = exp(-_stD * _stD * 7.0) * 0.20;
         float v = clouds + itcz + storm + dry;
         // ⚠️ 阈值不能太低：0.02 会让整颗星球都被薄云糊住，
         //    远远看去只剩一层"拉丝" —— 云是**块状**的，必须留出大片晴空。
@@ -730,7 +732,8 @@ export function makeAtmosphereLayer(o = {}) {
         //   夜面（ndl<0）完全靠这条光程决定亮度，而不是靠 ndl
         //   —— 背光侧只保留一点点余晖（真实行星夜侧大气在地球上看来
         //      是一条极窄的弧，不会是一整片灰）
-        float airVis = smoothstep(0.02, 0.35, pathLen);
+        // 乘上晨昏线门控：避免夜面回望时整圈边缘都亮成蓝环（只剩朝太阳一侧细弧光）
+        float airVis = smoothstep(0.02, 0.35, pathLen) * mix(0.02, 1.0, smoothstep(-0.28, 0.06, ndl));
         // 夜面（ndl<0）完全靠这条光程决定亮度，而不是靠 ndl
         //   —— 背光侧只保留一点点余晖（真实行星夜侧大气在地球上看来
         //      是一条极窄的弧，不会是一整片灰）
@@ -938,7 +941,9 @@ export function applySoftTerminator(material, penumbra = 0.22, scatter = 0.10, s
         vec3 _sunView = ( viewMatrix * vec4( uSunPos, 1.0 ) ).xyz;
         vec3 _Lw = normalize( _sunView - geometryPosition );
         float _nl = dot( geometryNormal, _Lw );
-        _scat = ( 1.0 - smoothstep( -0.10, 0.55, _nl ) ) * uScatter;
+        // 曙暮光只出现在晨昏线附近（_nl≈0），深夜晚半球必须衰减到 0
+        float _td = (_nl - 0.04) * 5.5;
+        _scat = exp( -_td * _td ) * uScatter * 0.55;
       }
       vec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse
                         + vec3( 1.0, 0.82, 0.62 ) * _scat * diffuseColor.rgb;`;
@@ -967,3 +972,223 @@ export function applySoftTerminator(material, penumbra = 0.22, scatter = 0.10, s
   return material;
 }
 
+/**
+ * 地球真实云壳（8K 实测云图，替代程序化 fbm 噪声云）。
+ *
+ * 用法：作为 earth.mesh 的**子节点**（几何体单位半径 ~1.011），
+ * 这样云壳自动跟着地球自转与视觉缩放，且 SphereGeometry 的 uv
+ * 与地球本体采样的标准等距圆柱贴图坐标完全一致（uv 直接采样即可）。
+ *
+ * 光照：用世界空间法线与 uSunDir（指向太阳的世界方向）计算受光，
+ * 背光半球的云自然变暗，晨昏线附近有暖色霞光，不会在黑夜面发白光。
+ */
+export function makeEarthCloudShell(radius, cloudMap) {
+  const geo = new THREE.SphereGeometry(radius, 96, 64);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uCloudMap: { value: cloudMap || null },
+      uOpacity: { value: 0.96 },
+      uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+      uColor: { value: new THREE.Color(0xffffff) },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldN;
+      void main() {
+        vUv = uv;
+        vWorldN = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D uCloudMap;
+      uniform float uOpacity;
+      uniform vec3 uSunDir;
+      uniform vec3 uColor;
+      varying vec2 vUv;
+      varying vec3 vWorldN;
+      void main() {
+        float c = texture2D(uCloudMap, vUv).r;
+        float a = smoothstep(0.04, 0.80, c) * uOpacity;
+        if (a < 0.004) discard;
+        vec3 N = normalize(vWorldN);
+        vec3 L = normalize(uSunDir);
+        float ndl = dot(N, L);
+        float day = smoothstep(-0.14, 0.24, ndl);
+        float diff = 0.22 + 0.78 * clamp((ndl + 0.10) / 1.10, 0.0, 1.0);
+        vec3 col = uColor * diff * mix(0.004, 1.0, day);
+        // 晨昏线附近的云染上淡淡暖金色（真实日落霞光）
+        float _sd = (ndl - 0.05) * 6.5;
+        float sunset = exp(-_sd * _sd);
+        col = mix(col, vec3(1.0, 0.68, 0.45), sunset * 0.30);
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 3;
+  return { mesh, mat };
+}
+
+/**
+ * 地球真实城市夜灯（NASA Black Marble / SSS 8K 夜灯图）。
+ *
+ * 作为 earth.mesh 的子节点挂在 unitGeo 球面上。
+ * 夜半球由 uSunDir 实时计算：只有 dot(N, L) < 0 的夜面才亮灯，
+ * 白天区域强度严格为 0（随地球自转进入夜半球自动亮起、转到白天自动熄灭）。
+ * 云层厚的位置灯光会被轻微遮挡，更接近实拍夜景。
+ */
+export function makeEarthNightMapLights(radius, nightMap, cloudMap) {
+  const geo = new THREE.SphereGeometry(radius, 96, 64);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    uniforms: {
+      uNightMap: { value: nightMap || null },
+      uCloudMap: { value: cloudMap || null },
+      uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+      uOpacity: { value: 1.0 },
+      uGain: { value: 4.2 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldDir;
+      void main() {
+        vUv = uv;
+        vWorldDir = normalize(mat3(modelMatrix) * position);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D uNightMap;
+      uniform sampler2D uCloudMap;
+      uniform vec3 uSunDir;
+      uniform float uOpacity;
+      uniform float uGain;
+      varying vec2 vUv;
+      varying vec3 vWorldDir;
+      void main() {
+        // 注意 GLSL smoothstep(edge0, edge1) 规范要求 edge0 < edge1，反向传参属未定义行为
+        float ndl = dot(normalize(vWorldDir), normalize(uSunDir));
+        float night = 1.0 - smoothstep(-0.16, 0.04, ndl);
+        if (night <= 0.002 || uOpacity <= 0.001) discard;
+        vec3 tex = texture2D(uNightMap, vUv).rgb;
+        // NASA Black Marble 原图海洋本底为深蓝（B≈0.082、R≈0.016），城市灯为暖黄白（R、G高）。
+        // 用「暖通道 − 蓝通道×0.65」提取真实灯光信号，海洋/夜空背景严格归零、不泛灰雾。
+        float warm = max(tex.r, tex.g) - tex.b * 0.65;
+        float city = max(0.0, warm - 0.035);
+        float s = pow(clamp(city * 2.4, 0.0, 2.0), 0.80) * (uGain * 0.42);
+        if (s < 0.006) discard;
+        float peak = max(max(tex.r, tex.g), 1e-4);
+        vec3 col = mix(vec3(1.0, 0.72, 0.40), tex / peak, 0.18) * s;
+        float cloudOcc = 1.0 - texture2D(uCloudMap, vUv).r * 0.35;
+        col *= night * cloudOcc * uOpacity;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 2; // 先于云壳(renderOrder 3)绘制，让半透明云自然遮盖底下灯光
+  return { mesh, mat };
+}
+
+/**
+ * 火星冰晶薄纱云：淡淡的银白薄纱、拉丝状水汽冰云，以及极区附近的薄云带。
+ *
+ * 结合真实火星云图 alpha 与沿纬向拉长的细丝噪声（vLocalDir 是火星局部方向，
+ * 挂在 mars.mesh 下会随火星自转）。整体不透明度很低，绝不糊住地表。
+ */
+export function makeMarsIceClouds(radius, cloudMap) {
+  const geo = new THREE.SphereGeometry(radius, 96, 64);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: {
+      uCloudMap: { value: cloudMap || null },
+      uSunDir: { value: new THREE.Vector3(1, 0, 0) },
+      uOpacity: { value: 0.98 },
+      uTime: { value: 0 },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vWorldN;
+      void main() {
+        vUv = uv;
+        vWorldN = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: `
+      uniform sampler2D uCloudMap;
+      uniform vec3 uSunDir;
+      uniform float uOpacity;
+      uniform float uTime;
+      varying vec2 vUv;
+      varying vec3 vWorldN;
+      void main() {
+        // 预烘焙 4K 冰晶云 alpha：湍流等值线丝缕 + 山脊晨云 + 极冠雾领（一次纹理采样，零高频数值噪声开销）
+        float a = texture2D(uCloudMap, vUv + vec2(uTime * 0.00035, 0.0)).r * uOpacity;
+        if (a < 0.004) discard;
+        float ndl = dot(normalize(vWorldN), normalize(uSunDir));
+        float day = smoothstep(-0.14, 0.24, ndl);
+        // 水汽冰晶瑞利散射偏冷银蓝白，正面受光最亮、晨昏线处柔和变淡
+        float shade = 0.52 + 0.68 * max(ndl, 0.0);
+        vec3 col = vec3(0.93, 0.97, 1.05) * shade * mix(0.006, 1.0, day);
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.renderOrder = 2;
+  return { mesh, mat };
+}
+
+
+/**
+ * 夜半球光照门控（用于地球等有大气天体）。
+ *
+ * 场景里除了太阳 PointLight，还有 HemisphereLight / AmbientLight / 多盏补光
+ * 给无大气小天体做保底可见性——但它们会把地球夜半球照成「暗绿白天」，
+ * 既淹没城市夜灯又显得假。这里在最终 outgoingLight 上按「表面世界法线 · 太阳方向」
+ * 做平滑昼夜权重：白天 1.0，深夜面降到 nightMin（地球 0.045 ≈ 月光量级），
+ * 不改变太阳直射方向和晨昏线半影。
+ */
+export function applyNightSideGate(material, nightMin = 0.05, sunDirUniform = null, specGain = 1.0) {
+  if (!material || !material.isMeshStandardMaterial) return null;
+  const uGateSunDir = sunDirUniform || { value: new THREE.Vector3(1, 0, 0) };
+  const uNightMin = { value: nightMin };
+  const uSpecGain = { value: specGain };
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prev) prev(shader, renderer);
+    shader.uniforms.uGateSunDir = uGateSunDir;
+    shader.uniforms.uNightMin = uNightMin;
+    shader.uniforms.uSpecGain = uSpecGain;
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 vGateWN;'
+    ).replace(
+      '#include <begin_vertex>',
+      '#include <begin_vertex>\n vGateWN = normalize(mat3(modelMatrix) * normal);'
+    );
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <common>',
+      '#include <common>\nvarying vec3 vGateWN;\nuniform vec3 uGateSunDir;\nuniform float uNightMin;\nuniform float uSpecGain;'
+    ).replace(
+      '#include <aomap_fragment>',
+      'reflectedLight.directSpecular *= uSpecGain;\n#include <aomap_fragment>'
+    ).replace(
+      '#include <opaque_fragment>',
+      `{
+        float _ndlG = dot(normalize(vGateWN), normalize(uGateSunDir));
+        float _dayG = smoothstep(-0.07, 0.14, _ndlG);
+        outgoingLight *= mix(uNightMin, 1.0, _dayG);
+      }
+      #include <opaque_fragment>`
+    );
+  };
+  const prevKey = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => {
+    const base = prevKey ? String(prevKey.call(material)) : '';
+    return base + '|nightGate';
+  };
+  material.needsUpdate = true;
+  return { uGateSunDir, uNightMin };
+}

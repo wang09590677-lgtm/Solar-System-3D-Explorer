@@ -1,0 +1,9 @@
+{"width": 960, "height": 600, "initWaitMs": 4000, "steps": [
+{"name": "bepicolombo", "expr": "window.loadModelUrl(\"/models/probes/bepicolombo.glb\",\"bepicolombo\")", "timeoutMs": 60000},
+{"name": "solar_orbiter", "expr": "window.loadModelUrl(\"/models/probes/solar_orbiter.glb\",\"solar_orbiter\")", "timeoutMs": 60000},
+{"name": "chandrayaan", "expr": "window.loadModelUrl(\"/models/probes/chandrayaan.glb\",\"chandrayaan\")", "timeoutMs": 60000},
+{"name": "change5", "expr": "window.loadModelUrl(\"/models/probes/change5.glb\",\"change5\")", "timeoutMs": 60000},
+{"name": "change4", "expr": "window.loadModelUrl(\"/models/probes/change4.glb\",\"change4\")", "timeoutMs": 60000},
+{"name": "tianwen1", "expr": "window.loadModelUrl(\"/models/probes/tianwen1.glb\",\"tianwen1\")", "timeoutMs": 60000},
+{"name": "vega1", "expr": "window.loadModelUrl(\"/models/probes/vega1.glb\",\"vega1\")", "timeoutMs": 60000}
+], "outDir": "D:/自研游戏/太阳系/shots/probes_glb7"}

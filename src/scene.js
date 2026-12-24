@@ -26,11 +26,13 @@ import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 // （vendor/DRACOLoader.js + vendor/draco/draco_decoder.{js,wasm}），
 // 只有 ISS 的外部 GLB 用到 Draco 解压。
 import { DRACOLoader } from '../vendor/DRACOLoader.js';
+import { KTX2Loader } from '../vendor/loaders/KTX2Loader.js';
 import { PLANETS, SUN, MOONS, SPACECRAFT, DWARF_PLANETS, SPACECRAFT_ROUTES, AU_KM } from './data.js';
 import {
   makeEarthClouds, makeBandedFlowMaterial,
   makeNightLights, makePolarVortex, makeAsteroidTwinkle,
   makeAtmosphereLayer, applySoftTerminator,
+  makeEarthCloudShell, makeEarthNightMapLights, makeMarsIceClouds, applyNightSideGate,
 } from './dynamics.js';
 import { makeSpacecraftModel } from './spacecraft-models.js';
 import { buildCodeSun } from './sun-code.js';
@@ -609,6 +611,97 @@ function loadImageScaled(url, maxWidth) {
  * @param {string} base  不含扩展名的基名，如 '8k_earth_daymap'
  * @returns {Promise<THREE.Texture|null>}
  */
+const _directTexCache = new Map();
+
+/**
+ * 确定性不规则小卫星岩块几何体（用于没有官方形状模型的极小卫星，如木卫五）。
+ * 输出球心在原点、体积等效半径 = 1 的几何体，可直接配合 unitGeo 使用。
+ */
+function makeLumpyMoonGeometry(seedStr = 'm') {
+  let seed = 0;
+  for (let i = 0; i < seedStr.length; i++) seed = (seed * 31 + seedStr.charCodeAt(i)) >>> 0;
+  const rand3 = (x, y, z) => {
+    const n = Math.sin(x * 127.1 + y * 311.7 + z * 74.7 + seed * 0.013) * 43758.5453;
+    return (n - Math.floor(n)) * 2 - 1;
+  };
+  const noise3 = (x, y, z) => {
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const xf = x - xi, yf = y - yi, zf = z - zi;
+    const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf), w = zf * zf * (3 - 2 * zf);
+    let s = 0;
+    for (let dz = 0; dz <= 1; dz++) {
+      const wz = dz ? w : 1 - w;
+      for (let dy = 0; dy <= 1; dy++) {
+        const wy = (dy ? v : 1 - v) * wz;
+        for (let dx = 0; dx <= 1; dx++) {
+          const wx = (dx ? u : 1 - u) * wy;
+          s += wx * rand3(xi + dx, yi + dy, zi + dz);
+        }
+      }
+    }
+    return s;
+  };
+  const geo = new THREE.SphereGeometry(1, 64, 48);
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i).normalize();
+    const n1 = noise3(v.x * 1.8, v.y * 1.8, v.z * 1.8) * 0.26;
+    const n2 = noise3(v.x * 4.2 + 5, v.y * 4.2, v.z * 4.2) * 0.11;
+    const n3 = noise3(v.x * 9.5, v.y * 9.5 + 3, v.z * 9.5) * 0.04;
+    const r = 1 + n1 + n2 + n3;
+    // 不规则三轴拉长（小行星典型长椭球形）
+    pos.setXYZ(i, v.x * r * 1.30, v.y * r * 0.82, v.z * r * 0.94);
+  }
+  // 归一化体积等效半径 = 1
+  geo.computeBoundingBox();
+  const c = new THREE.Vector3();
+  geo.boundingBox.getCenter(c);
+  geo.translate(-c.x, -c.y, -c.z);
+  const idxAttr = geo.index;
+  const triCount = idxAttr ? idxAttr.count / 3 : pos.count / 3;
+  let vol6 = 0;
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
+  const ab = new THREE.Vector3(), ad = new THREE.Vector3(), cr = new THREE.Vector3();
+  for (let t = 0; t < triCount; t++) {
+    const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+    const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+    const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+    a.fromBufferAttribute(pos, i0); b.fromBufferAttribute(pos, i1); d.fromBufferAttribute(pos, i2);
+    ab.subVectors(b, a); ad.subVectors(d, a); cr.crossVectors(ab, ad);
+    vol6 += a.dot(cr);
+  }
+  const req = Math.cbrt(3 * (Math.abs(vol6) / 6) / (4 * Math.PI)) || 1;
+  geo.scale(1 / req, 1 / req, 1 / req);
+  geo.computeVertexNormals();
+  geo.computeBoundingSphere();
+  return geo;
+}
+/**
+ * 直接用 TextureLoader 加载原始分辨率贴图（不经过 canvas 缩放）。
+ * 优点：保留 8K 细节、不走主线程 drawImage、浏览器并行解码。
+ */
+function loadDirectTexture(url, opts = {}) {
+  const key = url + '|' + (opts.srgb !== false ? 's' : 'l');
+  if (_directTexCache.has(key)) return _directTexCache.get(key);
+  const p = new Promise((resolve) => {
+    new THREE.TextureLoader().load(url, (tex) => {
+      tex.colorSpace = opts.srgb === false ? THREE.NoColorSpace : THREE.SRGBColorSpace;
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.anisotropy = opts.anisotropy || 8;
+      if (opts.repeat || opts.offset) {
+        tex.repeat.set(opts.repeat ? opts.repeat[0] : 1, opts.repeat ? opts.repeat[1] : 1);
+        tex.offset.set(opts.offset ? opts.offset[0] : 0, opts.offset ? opts.offset[1] : 0);
+      }
+      tex.needsUpdate = true;
+      resolve(tex);
+    }, undefined, () => resolve(null));
+  });
+  _directTexCache.set(key, p);
+  return p;
+}
+
 async function loadTextureSmart(base) {
   const candidates = [`textures/${base}.jpg`];
   // 8K 缺失时降级到 2K（如 8k_uranus -> 2k_uranus）
@@ -1804,9 +1897,32 @@ export class SolarSystemScene {
     //   贴图换回项目里已经调好的 Y 型云纹图。
     //   uv 需要换算：FBX 的 u 比标准等距圆柱少 0.25、v 上下颠倒
     //   （见 tools/fbx_planets_to_glb.py），用 texture.repeat/offset 补偿。
+    // ⭐ 2026-12-23 真实照片感升级：
+    //   · 地球：换用 NASA Blue Marble 8K 深蓝海面全球图（原生 8K 直传，不降采样），
+    //     配 4K 地形法线 + 海面粗糙度遮罩（海面反光、陆地哑光）。
+    //   · 土星：去掉人工青色极涡，换卡西尼色带锐化校色版。
+    //   · 金星：换 SSS 4K 真实硫酸云云顶图（旋涡云带细节丰富，替代偏平涂的旧图）。
+    const fbxUv = { du: 0.25, flipV: true };
     const glbTexOverride = {
-      venus: { name: 'venus_clouds_4k', du: 0.25, flipV: true },
+      venus: { name: 'venus_natural_4k', ...fbxUv, nativeRes: true },
+      saturn: { name: 'saturn_cassini_4k', ...fbxUv, nativeRes: true },
+      neptune: { name: 'neptune_voyager_4k', ...fbxUv, nativeRes: true },
+      earth: { name: '8k_earth_daymap', ...fbxUv, nativeRes: true },
     };
+    // 地球的法线/粗糙度/云/夜灯并行预取（首屏一次加载，后续切换地球零解码卡顿）
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy
+      ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy()) : 8;
+    const fbxRepeat = [1, -1], fbxOffset = [0.25, 1];
+    const earthPackPromise = Promise.all([
+      loadDirectTexture('textures/earth_normal_4k.png', { srgb: false, anisotropy: maxAniso, repeat: fbxRepeat, offset: fbxOffset }),
+      loadDirectTexture('textures/earth_roughness_2k.jpg', { srgb: false, anisotropy: maxAniso, repeat: fbxRepeat, offset: fbxOffset }),
+      loadDirectTexture('textures/earth_clouds_4k.jpg', { srgb: false, anisotropy: maxAniso }),
+      loadDirectTexture('textures/earth_night_4k.jpg', { srgb: false, anisotropy: maxAniso }),
+    ]).then(([normalMap, roughnessMap, cloudMap, nightMap]) => ({
+      normalMap, roughnessMap, cloudMap, nightMap,
+    }));
+    const marsCloudTexPromise = loadDirectTexture('textures/mars_wisps_4k.jpg', { srgb: false, anisotropy: maxAniso });
+    this._marsCloudTexPromise = marsCloudTexPromise;
     // 并行预取，避免 7 个 GLB 串行 await 把首屏拖到十几秒
     const glbLoading = new Map();
     for (const id of glbPlanets) glbLoading.set(id, this._loadPlanetGLB(id));
@@ -1827,7 +1943,9 @@ export class SolarSystemScene {
         mat.side = THREE.FrontSide;
         const ov = glbTexOverride[p.id];
         if (ov) {
-          const t2 = await loadTextureSmart(ov.name);
+          const t2 = ov.nativeRes
+            ? await loadDirectTexture(`textures/${ov.name}.jpg`, { srgb: true, anisotropy: maxAniso, repeat: [1, ov.flipV ? -1 : 1], offset: [ov.du || 0, ov.flipV ? 1 : 0] })
+            : await loadTextureSmart(ov.name);
           if (t2) {
             // 把「标准等距圆柱 uv」换算成「FBX 的 uv」：
             //   u_fbx = u_std − du  ⇒  u_std = u_fbx + du
@@ -1835,10 +1953,38 @@ export class SolarSystemScene {
             t2.wrapS = t2.wrapT = THREE.RepeatWrapping;
             t2.repeat.set(1, ov.flipV ? -1 : 1);
             t2.offset.set(ov.du || 0, ov.flipV ? 1 : 0);
+            t2.anisotropy = maxAniso;
             t2.needsUpdate = true;
             mat.map = t2;
             tex = t2;
           }
+        }
+        if (p.id === 'venus') {
+          // 参考模型云顶 relief 细节：淡奶白贴图 + 极轻的云顶微法线起伏，近看不塑料
+          // 金星云顶为高速层流硫酸云（柔滑人字纹），不做粗糙浮雕法线，保持照片级丝滑质感
+          mat.normalMap = null;
+          mat.roughness = 0.96;
+          mat.metalness = 0.0;
+          mat.envMapIntensity = 0.2;
+          mat.needsUpdate = true;
+        }
+        if (p.id === 'earth') {
+          const ep = await earthPackPromise;
+          this._earthTexPack = ep;
+          if (ep.normalMap) {
+            mat.normalMap = ep.normalMap;
+            mat.normalScale = new THREE.Vector2(0.52, 0.52);
+          }
+          if (ep.roughnessMap) {
+            mat.roughnessMap = ep.roughnessMap;
+            mat.roughness = 1.0;   // roughnessMap：海面 ~0.36 柔和日耀反光，陆地 ~0.95 哑光
+          }
+          // 夜半球非太阳直射光压到月光量级（否则环境光/补光淹没城市夜灯）
+          const sunDirU = { value: new THREE.Vector3(1, 0, 0) };
+          this._earthGate = applyNightSideGate(mat, 0.004, sunDirU, 0.28);
+          this._earthGateSunU = sunDirU;
+          mat.envMapIntensity = 0.35;
+          mat.needsUpdate = true;
         }
       } else {
         tex = await loadTextureSmart(texNames[p.id]);
@@ -1855,7 +2001,7 @@ export class SolarSystemScene {
       //    暗面 R+29 G+22 B+14（暖色 R>G>B），过渡带是连续斜坡。
       //    第四个参数 = 太阳世界坐标（太阳系几何中心即原点），
       //    散射项用它算 L 方向，与 pointLights[] 数组顺序解耦。
-      applySoftTerminator(mat, 0.26, 0.22, this.sunLight.position);
+      applySoftTerminator(mat, 0.26, p.id === 'earth' ? 0.06 : 0.12, this.sunLight.position);
       // ⭐ 木星：换成代码版三层结构（主云层 + 1.004 薄雾 + 1.018 菲涅尔辉光），
       //    13 条纬度带差速刚体滑动 + 大红斑差速涡旋。
       //    直接改材质、不换网格 —— 换网格会漏掉 pickables 里的引用。
@@ -1885,6 +2031,7 @@ export class SolarSystemScene {
       if (p.id === 'saturn') attachments.push(...this._buildSaturnRings(group));
       if (p.id === 'uranus') attachments.push(...this._buildUranusRings(group));
       if (p.id === 'jupiter') attachments.push(...this._buildFaintRings(group, 0x8a7a66, 1.5, 3.1, 0.10));
+      if (p.id === 'neptune') attachments.push(...this._buildNeptuneRings(group));
 
       // ⭐⭐ 分层大气层（2026-12-08 替换旧的纯色辉光）
       //
@@ -1908,10 +2055,10 @@ export class SolarSystemScene {
         //     否则会把漂亮的 Y 型云纹糊成一块均匀黄纸（实测过）。
         //   cover 保持 0 → 只加薄薄一层气溶胶，让边缘有金黄辉光。
         venus: {
-          radius: 1.062, opacity: 0.42, rayleigh: 0.05, mie: 0.85,
-          rgb: [1.00, 0.94, 0.74], rayleighRGB: [0.85, 0.82, 0.78],
+          radius: 1.028, opacity: 0.13, rayleigh: 0.05, mie: 0.28,
+          rgb: [1.00, 0.96, 0.85], rayleighRGB: [0.95, 0.92, 0.86],
           terminator: 0.22, limb: 1.25, inner: 1.0,
-          cover: 0.0, surfDark: 0.10, cloudGain: 1.00,
+          cover: 0.0, surfDark: 0.08, cloudGain: 1.00,
         },
         // 火星：极稀薄（地球的 0.6%）的大气 —— 只有薄薄一层淡蓝灰尘雾
         mars: {
@@ -1929,10 +2076,10 @@ export class SolarSystemScene {
         },
         // 海王星：高层甲烷霾 + 深蓝瑞利散射
         neptune: {
-          radius: 1.042, opacity: 0.60, rayleigh: 0.85, mie: 0.40,
-          rgb: [0.55, 0.72, 1.00], rayleighRGB: [0.28, 0.48, 1.00],
-          terminator: 0.12, limb: 1.40, inner: 1.0,
-          cover: 0.30, cloudGain: 1.15,   // 大暗斑仍隐约可见，但被霾软化
+          radius: 1.038, opacity: 0.42, rayleigh: 0.80, mie: 0.32,
+          rgb: [0.20, 0.42, 1.00], rayleighRGB: [0.12, 0.28, 0.95],
+          terminator: 0.12, limb: 1.35, inner: 1.0,
+          cover: 0.08, cloudGain: 1.05,   // 深群青 Voyager 色调，不再用亮青霾盖成卡通蓝
         },
         // 地球：氮氧大气 —— 蓝色瑞利散射主导，边缘一圈蓝边
         //
@@ -1962,8 +2109,8 @@ export class SolarSystemScene {
         //   ⇒ 土星的大气以**氨冰霾（近中性暖白）**为主，
         //   瑞利散射要压到 0.12 以下，整体不透明度 0.16。
         saturn: {
-          radius: 1.030, opacity: 0.16, rayleigh: 0.12, mie: 0.70,
-          rgb: [1.00, 0.97, 0.88], rayleighRGB: [0.90, 0.92, 0.98],
+          radius: 1.020, opacity: 0.11, rayleigh: 0.06, mie: 0.60,
+          rgb: [1.00, 0.96, 0.85], rayleighRGB: [0.95, 0.94, 0.90],
           terminator: 0.10, limb: 1.05, inner: 1.0,
           cover: 0.0,
         },
@@ -2028,30 +2175,23 @@ export class SolarSystemScene {
       // 代价：动态层不跟着地球自转旋转。
       // 解法：着色器里用「地球自转的逆旋转」把表面方向转回贴图坐标系，
       //      UV 就跟着地球一起转了（见 dynamics.js 里的 uEarthRot）。
-      const clouds = makeEarthClouds(1.012);
-      group.add(clouds.mesh);
-      layers.push(clouds.mesh);
-      this.dynamics.layers.push({ kind: 'earthClouds', mat: clouds.mat, mesh: clouds.mesh });
+      // ⭐ 2026-12-23 地球真实云 + 真实城市夜灯（2026-12-23 升级）：
+      //   两者都是 earth.mesh 的**子节点**（几何体单位半径），直接继承地球自转与
+      //   视觉缩放，SphereGeometry 自带 uv 与本体标准贴图坐标一一对应。
+      //   ⚠️ 千万不要 push 进返回值 layers（那会进 attachments，被每帧 scale=k 覆盖
+      //      本地缩放，导致壳层变成 rVisual² 倍大！）。
+      const ep = this._earthTexPack || {};
+      const clouds = makeEarthCloudShell(1.010, ep.cloudMap || null);
+      planetMesh.add(clouds.mesh);
+      this.dynamics.layers.push({ kind: 'earthClouds', mat: clouds.mat, mesh: clouds.mesh, bodyId: 'earth' });
 
-      // 夜面城市灯光：地球夜半球亮起橙黄色光点
-      // ⚠️ 必须传入真实日面贴图：夜灯靠它判定「哪里是陆地」，
-      //    否则只能用噪声伪造大陆，会把整片大陆染成橙红。
-      // ⚠️ 地球本体现在是 FBX 转来的 GLB，它的 uv 与 SphereGeometry 的 uv
-      //    差一个 u 偏移 + v 上下颠倒（见 tools/fbx_planets_to_glb.py 的说明）。
-      //    不做这个修正，夜灯会整体错位 90° 并南北颠倒。
-      const night = makeNightLights(1.006, tex, { du: -0.25, flipV: true });
-      group.add(night.mesh);
-      layers.push(night.mesh);
-      // ★ 默认隐藏。用户要求「默认地球都是白天的观测效果，地面不要有灯光」。
-      //   注意：不能靠 `mesh.visible = false` —— applyScreenSizeCompensation
-      //   每帧会强制把 attachments 的 visible 置回 true（那是为了让附件
-      //   跟上天体，不是给外部开关用的）。所以这里直接把**材质**关掉：
-      //   transparent 材质的 opacity=0 是真实的"不绘制"，不会被改回来。
-      //   上层可用 scene.setEarthNightLights(true) 重新打开。
-      night.mat.uniforms.uOpacity.value = 0;
-      night.mesh.userData.nightEnabled = false;
+      // 真实 NASA Black Marble 城市灯光：夜半球自动亮起、白天严格熄灭
+      const night = makeEarthNightMapLights(1.004, ep.nightMap || null, ep.cloudMap || null);
+      planetMesh.add(night.mesh);
+      night.mat.uniforms.uOpacity.value = 1.0;
+      night.mesh.userData.nightEnabled = true;
       this.dynamics.layers.push({
-        kind: 'earthNight', mat: night.mat, mesh: night.mesh, enabled: false,
+        kind: 'earthNight', mat: night.mat, mesh: night.mesh, enabled: true, bodyId: 'earth',
       });
     }
 
@@ -2076,13 +2216,20 @@ export class SolarSystemScene {
       this.dynamics.layers.push({ kind: 'jupiterCode', mesh: jup.rimMesh });
     }
 
-    // 土星：极区风暴（北极六边形用六边形涡旋近似）
-    if (p.id === 'saturn') {
-      const polar = makePolarVortex(1.004, 0x9fd8e8, 0.20, 0.06);
-      group.add(polar.mesh);
-      layers.push(polar.mesh);
-      this.dynamics.layers.push({ kind: 'saturnPolar', mat: polar.mat });
+    // 火星：轨道上看火星的云是淡淡的薄纱、拉丝状冰晶与极区边缘银白条带。
+    // 单独一层低不透明度（~0.30 峰值）薄云壳，挂在 mars.mesh 下随火星自转。
+    if (p.id === 'mars' && this._marsCloudTexPromise) {
+      this._marsCloudTexPromise.then((mtex) => {
+        if (!mtex || !planetMesh) return;
+        const mc = makeMarsIceClouds(1.009, mtex);
+        planetMesh.add(mc.mesh);
+        this.dynamics.layers.push({ kind: 'marsClouds', mat: mc.mat, mesh: mc.mesh, bodyId: 'mars' });
+      });
     }
+
+    // ⭐ 土星极涡（2026-12-23 移除）：旧的 makePolarVortex 是一层人为合成的亮青色
+    //    六边形涡旋壳（opacity 0.20），叠在贴图极区上非常假，用户反馈「土星两极很假」。
+    //    现在移除该人工层，极区颜色与形态完全由卡西尼云带贴图本身呈现。
 
     return layers;
   }
@@ -2142,6 +2289,15 @@ export class SolarSystemScene {
           const u = L.mat.uniforms && L.mat.uniforms.uSunDir;
           if (u) u.value.copy(sunDir);
         }
+        if (this._earthGateSunU) this._earthGateSunU.value.copy(sunDir);
+      }
+
+      // 新云壳/薄云壳同样按「天体 → 太阳（原点）」的世界方向给 uSunDir
+      for (const L of dyn.layers) {
+        if (L.kind !== 'earthClouds' && L.kind !== 'marsClouds') continue;
+        const bb = this.bodies.get(L.bodyId || 'earth');
+        const u = L.mat && L.mat.uniforms && L.mat.uniforms.uSunDir;
+        if (bb && u) u.value.copy(bb.group.position).negate().normalize();
       }
     }
 
@@ -2303,6 +2459,68 @@ export class SolarSystemScene {
       color, transparent: true, opacity, side: THREE.DoubleSide, depthWrite: false,
     });
     const m = new THREE.Mesh(geo, mat);
+    group.add(m);
+    return [m];
+  }
+
+  /**
+   * 海王星暗弱尘埃环（按 Voyager 2 / Keck 实测环系半径，单位 = 海王星赤道半径）：
+   *   Galle ~1.69 R、Le Verrier ~2.12 R、Lassell 弥散片 ~2.15–2.33 R、
+   *   Arago ~2.32 R、最外侧 Adams ~2.54 R（含局部亮度集中的环弧）。
+   * 用解析高斯剖面 + fwidth 屏幕导数抗锯齿，远看不摩尔纹、近看环与环弧分明。
+   */
+  _buildNeptuneRings(group) {
+    const geo = new THREE.RingGeometry(1.55, 2.66, 256, 1).rotateX(-Math.PI / 2);
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      uniforms: {
+        uOpacity: { value: 1.0 },
+        uColor: { value: new THREE.Color(0xc6d4f0) },
+      },
+      vertexShader: `
+        varying vec3 vLocal;
+        void main() {
+          vLocal = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: `
+        uniform float uOpacity;
+        uniform vec3 uColor;
+        varying vec3 vLocal;
+        float peak(float r, float c, float w, float amp) {
+          float d = (r - c) / w;
+          return amp * exp(-d * d);
+        }
+        void main() {
+          float r = length(vLocal.xz);
+          float aa = max(fwidth(r), 0.0012);
+          // 环太细小于像素时按覆盖比例衰减，避免远处闪成亮圈
+          float thinFade = clamp(0.012 / aa, 0.25, 1.0);
+          float wScale = max(1.0, aa * 0.6 / 0.012);
+
+          float galle = peak(r, 1.69, 0.022 * wScale, 0.40);
+          float leverrier = peak(r, 2.115, 0.014 * wScale, 0.78);
+          float _lr = (r - 2.24) / 0.085;
+          float lassell = exp(-_lr * _lr) * 0.14;
+          float arago = peak(r, 2.32, 0.011 * wScale, 0.24);
+          float adams = peak(r, 2.54, 0.012 * wScale, 0.88);
+
+          // Adams 环上的著名环弧（自由/平等/博爱/勇气弧，集中在约 35° 弧段内）
+          float ang = atan(vLocal.z, vLocal.x); // -π..π
+          float a1 = atan(sin(ang - 0.42), cos(ang - 0.42));
+          float _ar = a1 / 0.22;
+          float arcMask = exp(-_ar * _ar) * (0.65 + 0.35 * sin(ang * 95.0));
+          adams *= (0.55 + 1.45 * arcMask);
+
+          float alpha = clamp(galle + leverrier + lassell + arago + adams, 0.0, 1.0) * 0.88 * uOpacity * thinFade;
+          if (alpha < 0.004) discard;
+          gl_FragColor = vec4(uColor, alpha);
+        }`,
+    });
+    const m = new THREE.Mesh(geo, mat);
+    m.renderOrder = 1;
     group.add(m);
     return [m];
   }
@@ -3241,11 +3459,16 @@ export class SolarSystemScene {
       //    models/moon.glb。顶点坐标已烘成单位半径、球心在原点，所以与主场景
       //    行星 FBX GLB 一样走 `unitGeo` 路线：mesh.scale 直接表达视觉半径。
       //    其余卫星仍用 textures/moons/ 下的 2K 实测纹理球。
-      const useGLB = m.id === 'moon';
+      //    ⭐ 2026-12-23：火卫一/火卫二/土卫一/海卫八改用 NASA Eyes 官方实测形状 GLB
+      //       （真实不规则外形 + 官方贴图），归一化为「体积等效半径 = 1」的单位几何体，
+      //       与 moon.glb 一样走 unitGeo 路线；木卫五等小卫星用程序化不规则岩块外形。
+      const SHAPE_MOONS = new Set(['phobos', 'deimos', 'mimas', 'proteus']);
+      const useMoonGLB = m.id === 'moon' || SHAPE_MOONS.has(m.id);
+      let useGLB = useMoonGLB;
       let tex = null;
       let geo = null;
       let mat = null;
-      if (useGLB) {
+      if (m.id === 'moon') {
         const src = await this._loadPlanetGLB(m.id, 'models/moon.glb');
         geo = src.geometry;
         mat = src.material;
@@ -3260,12 +3483,39 @@ export class SolarSystemScene {
             mat.map.needsUpdate = true;
           }
         }
-      } else {
+      } else if (SHAPE_MOONS.has(m.id)) {
+        const sg = await this._loadMoonShapeGLB(m.id);
+        if (sg && sg.geo) {
+          geo = sg.geo;
+          mat = sg.mat || new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.95 });
+          mat.metalness = 0;
+          mat.roughness = 0.95;
+          mat.side = THREE.FrontSide;
+          tex = mat.map || null;
+        } else {
+          // 本地模型尚未生成/缺失时优雅回退到纹理球
+          useGLB = false;
+        }
+      }
+      if (!geo) {
         tex = await loadMoonTexture(m.id);
-        mat = tex
-          ? new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.95 })
-          : new THREE.MeshStandardMaterial({ color: m.color, roughness: 0.9 });
-        geo = new THREE.SphereGeometry(r, 32, 32);
+        if (!tex) {
+          // 无独立贴图的小卫星（如木卫五）借用米玛斯高清陨石坑纹理，用自身红褐色着色
+          const fallbackTex = await loadMoonTexture('mimas');
+          mat = new THREE.MeshStandardMaterial({
+            map: fallbackTex || null, color: fallbackTex ? (m.color || 0xa0522d) : (m.color || 0x999999), roughness: 0.96,
+          });
+        } else {
+          mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.95 });
+        }
+        // 偏小的不规则卫星（木卫五等）不再用光滑圆球，用确定性多频起伏的不规则岩块
+        if (m.radius < 120) {
+          geo = makeLumpyMoonGeometry(m.id);
+          useGLB = true; // 单位半径几何体，尺寸交给 mesh.scale（setMode 不重建）
+        } else {
+          geo = new THREE.SphereGeometry(r, 32, 32);
+          useGLB = false;
+        }
       }
       // 柔和晨昏线（同行星）：卫星是小球，硬边分界线在小尺寸下尤其扎眼。
       // 卫星几乎没有大气 ⇒ 散射只给一点点（0.10），半影可以更宽（0.30）。
@@ -3414,6 +3664,122 @@ export class SolarSystemScene {
   }
 
   /**
+   * 加载不规则卫星实测形状 GLB（models/moons_glb/<id>.glb），
+   * 把首个 Mesh 烘焙到世界变换后归一化为「球心在原点、体积等效半径 = 1」的几何体。
+   * 返回 { geo, mat }，失败返回 null。
+   */
+  _loadMoonShapeGLB(id) {
+    if (!this._moonGlbCache) this._moonGlbCache = new Map();
+    if (!this._moonGlbCache.has(id)) {
+      const p = new Promise((resolve) => {
+        new GLTFLoader().load(`models/moons_glb/${id}.glb`, (gltf) => {
+          gltf.scene.updateMatrixWorld(true);
+          let srcMesh = null;
+          gltf.scene.traverse((o) => { if (!srcMesh && o.isMesh) srcMesh = o; });
+          if (!srcMesh || !srcMesh.geometry) { resolve(null); return; }
+          const geo = srcMesh.geometry.clone();
+          geo.applyMatrix4(srcMesh.matrixWorld);
+          geo.computeBoundingBox();
+          const c = new THREE.Vector3();
+          geo.boundingBox.getCenter(c);
+          geo.translate(-c.x, -c.y, -c.z);
+          // 体积等效半径 R = (3V / 4π)^(1/3)，保证卫星视觉体积与真实比例一致
+          const pos = geo.attributes.position;
+          const idxAttr = geo.index;
+          const triCount = idxAttr ? Math.floor(idxAttr.count / 3) : Math.floor(pos.count / 3);
+          let vol6 = 0;
+          const ax = new THREE.Vector3(), bx = new THREE.Vector3(), cx = new THREE.Vector3();
+          const ab = new THREE.Vector3(), ac = new THREE.Vector3(), cr = new THREE.Vector3();
+          for (let t = 0; t < triCount; t++) {
+            const i0 = idxAttr ? idxAttr.getX(t * 3) : t * 3;
+            const i1 = idxAttr ? idxAttr.getX(t * 3 + 1) : t * 3 + 1;
+            const i2 = idxAttr ? idxAttr.getX(t * 3 + 2) : t * 3 + 2;
+            ax.fromBufferAttribute(pos, i0);
+            bx.fromBufferAttribute(pos, i1);
+            cx.fromBufferAttribute(pos, i2);
+            ab.subVectors(bx, ax);
+            ac.subVectors(cx, ax);
+            cr.crossVectors(ab, ac);
+            vol6 += ax.dot(cr);
+          }
+          const vol = Math.abs(vol6) / 6;
+          let req = vol > 1e-12 ? Math.cbrt(3 * vol / (4 * Math.PI)) : 0;
+          if (!(req > 1e-9)) {
+            geo.computeBoundingSphere();
+            req = geo.boundingSphere ? geo.boundingSphere.radius : 1;
+          }
+          geo.scale(1 / req, 1 / req, 1 / req);
+          geo.computeBoundingSphere();
+          geo.computeBoundingBox();
+          const mat = srcMesh.material;
+          if (mat && mat.map) {
+            const maxA = this.renderer.capabilities.getMaxAnisotropy
+              ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy()) : 8;
+            mat.map.anisotropy = maxA;
+            mat.map.needsUpdate = true;
+          }
+          resolve({ geo, mat });
+        }, undefined, () => resolve(null));
+      });
+      this._moonGlbCache.set(id, p);
+    }
+    return this._moonGlbCache.get(id);
+  }
+
+  /**
+   * 小卫星/矮行星聚焦补光：太阳在原点，背对太阳的侧面在纯平行光下几乎全黑，
+   * 看不清陨石坑与外形。聚焦卫星或矮行星时从相机斜上方打一盏柔和的补光，
+   * 离开聚焦自动淡出熄灭。
+   */
+  _moonFocusWorldR(b, pVisArg, pbArg) {
+    if (b._focusTargetR) return b._focusTargetR;
+    const pb = pbArg || (b.parent ? this.bodies.get(b.parent) : null);
+    const pVis = pVisArg || (pb ? (pb.rVisual || pb.r || 3) : 3);
+    const pReal = pb && pb.data ? (pb.data.radius || 0) : 0;
+    const realRel = pReal > 0 ? pVis * ((b.data.radius || 10) / pReal) : (b.r || 0.05);
+    const orbDist = pb ? b.group.position.distanceTo(pb.group.position) : pVis * 10;
+    const gap = Math.max(orbDist - pVis, pVis * 0.4, (b.r || 0.05) * 4);
+    // 世界半径：不超过母星 20%、轨道间距 11%，同时保底不小于真实比例尺寸
+    const r = Math.min(gap * 0.11, pVis * 0.20);
+    const target = Math.max(realRel, r, 1e-4);
+    b._focusTargetR = target;
+    return target;
+  }
+
+  _updateSmallBodyFillLight(dt) {
+    if (!this._fillLight) {
+      this._fillLight = new THREE.DirectionalLight(0xfff4e8, 0);
+      this._fillLight.castShadow = false;
+      this.scene.add(this._fillLight);
+      this.scene.add(this._fillLight.target);
+    }
+    const L = this._fillLight;
+    let tb = null;
+    if (this.focusId) {
+      const b = this.bodies.get(this.focusId);
+      if (b && (b.isMoon || b.isDwarf)) tb = b;
+    }
+    if (tb) {
+      const camPos = this.camera.position;
+      const tp = tb.group.position;
+      const dist = Math.max(camPos.distanceTo(tp), 1e-5);
+      const dir = camPos.clone().sub(tp).normalize();
+      const right = new THREE.Vector3().crossVectors(dir, this.camera.up).normalize();
+      const up = new THREE.Vector3().crossVectors(right, dir).normalize();
+      // 斜侧上方擦光（约 35° 侧偏）让陨石坑与沟槽有立体明暗，而不是正面平光抹平
+      L.position.copy(tp).addScaledVector(dir, dist * 0.78)
+        .addScaledVector(up, dist * 0.52).addScaledVector(right, dist * 0.45);
+      L.target.position.copy(tp);
+      L.target.updateMatrixWorld();
+      const want = 1.65;
+      L.intensity += (want - L.intensity) * Math.min(1, (dt || 0.016) * 8);
+    } else if (L.intensity > 0.001) {
+      L.intensity *= Math.pow(0.9, (dt || 0.016) * 60);
+      if (L.intensity < 0.002) L.intensity = 0;
+    }
+  }
+
+  /**
    * 加载「FBX 转出来的行星本体」GLB（models/planets/<id>.glb）。
    *
    * 这些 GLB 由 tools/fbx_planets_to_glb.py 生成，约定：
@@ -3463,6 +3829,42 @@ export class SolarSystemScene {
    * @param {THREE.Group} g  探测器 group
    * @param {object} entry   this.spacecrafts 里的条目（就地更新）
    */
+  /**
+   * 为 PBR 探测器生成一张「深空 + 明亮太阳高光 + 柔和地球蓝反照」的 PMREM 环境贴图。
+   * glTF 金属度 metalness≈1 的材质没有 envMap 时只靠点光源高光，容易黑成一团；
+   * 这张环境贴图给太阳翼、金箔、铝合金桁架提供真实金属光泽。
+   */
+  _getProbeEnvMap() {
+    if (this._probeEnvTex) return this._probeEnvTex;
+    const es = new THREE.Scene();
+    const geo = new THREE.SphereGeometry(10, 32, 16);
+    const mat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, vertexColors: true });
+    const pos = geo.attributes.position;
+    const cols = new Float32Array(pos.count * 3);
+    const c = new THREE.Color(), top = new THREE.Color(0x101624), mid = new THREE.Color(0x3a4c68), bot = new THREE.Color(0x1c2a3c);
+    for (let i = 0; i < pos.count; i++) {
+      const y = pos.getY(i) / 10;
+      if (y >= 0) c.copy(mid).lerp(top, Math.min(1, y * 1.4));
+      else c.copy(mid).lerp(bot, Math.min(1, -y * 1.4));
+      cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+    es.add(new THREE.Mesh(geo, mat));
+    const sun = new THREE.Mesh(new THREE.SphereGeometry(1.1, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(5.0, 4.6, 3.8) }));
+    sun.position.set(6, 5, 5);
+    es.add(sun);
+    const fill = new THREE.Mesh(new THREE.SphereGeometry(1.6, 16, 12), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.7, 0.85, 1.2) }));
+    fill.position.set(-6, -2, -5);
+    es.add(fill);
+
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const rt = pmrem.fromScene(es, 0.05);
+    pmrem.dispose();
+    geo.dispose(); mat.dispose();
+    this._probeEnvTex = rt.texture;
+    return this._probeEnvTex;
+  }
+
   _loadGLBModel(id, url, g, entry) {
     if (!this._glbCache) this._glbCache = new Map();
     if (!this._glbCache.has(url)) {
@@ -3473,6 +3875,13 @@ export class SolarSystemScene {
       draco.setWorkerLimit(2);
       const loader = new GLTFLoader();
       loader.setDRACOLoader(draco);
+      // KTX2 / BasisU 贴图支持（NASA Eyes 的 Mariner 2、Hayabusa 2 等模型用了 basisu）
+      if (!this._ktx2Loader) {
+        this._ktx2Loader = new KTX2Loader()
+          .setTranscoderPath('vendor/basis/')
+          .detectSupport(this.renderer);
+      }
+      loader.setKTX2Loader(this._ktx2Loader);
       const p = new Promise((resolve, reject) => {
         loader.load(url, (gltf) => {
           draco.dispose();
@@ -3494,23 +3903,44 @@ export class SolarSystemScene {
       const size = box.getSize(new THREE.Vector3());
       const span = Math.max(size.x, size.y, size.z) || 1;
 
+      // 探测器专属环境反射贴图（只赋给探测器材质，不改行星材质的环境光）
+      const probeEnv = this._getProbeEnvMap();
+
       // 拾取：每个 mesh 写入 id/kind（与程序化模型同一套约定）
       root.traverse((o) => {
         if (o.isMesh) {
           o.userData.id = id;
           o.userData.kind = 'spacecraft';
           o.frustumCulled = true;
-          // 材质微调：ISS 是金属+隔热膜，环境反射要有一点但别过曝。
-          // 源文件用的是 PBR 材质，直接沿用即可，只压一下 envMapIntensity。
           const mats = Array.isArray(o.material) ? o.material : [o.material];
-          for (const mm of mats) { if (mm && mm.envMapIntensity !== undefined) mm.envMapIntensity = 0.7; }
+          for (const mm of mats) {
+            if (!mm) continue;
+            if (mm.isMeshStandardMaterial || mm.isMeshPhysicalMaterial) {
+              if (probeEnv && !mm.userData._origEnvKept) mm.envMap = probeEnv;
+              mm.envMapIntensity = mm.transparent ? 0.4 : 0.65;
+              mm.needsUpdate = true;
+            }
+          }
           this.pickables.push(o);
         }
       });
 
-      // 模型本体挂到 group 上（body 字段同步更新，供后续逻辑判断）
-      g.add(root);
-      entry.body = root;
+      // 模型本体挂到 group 上。
+      // ⭐ 非空间站探测器额外包一层居中枢轴 pivot：root 内部平移到 -center，
+      //    entry.body = pivot（pivot.position 恒为 0）。这样 app.js 旋转 s.body.rotation
+      //    是绕模型真实几何中心自转，而不是绕偏移后的空节点甩圈（旧版模型公转甩尾 bug）。
+      const isStationModel = (id === 'iss' || id === 'tiangong');
+      let bodyNode = root;
+      if (!isStationModel) {
+        const pivot = new THREE.Group();
+        pivot.name = `${id}_turntablePivot`;
+        pivot.add(root);
+        g.add(pivot);
+        bodyNode = pivot;
+      } else {
+        g.add(root);
+      }
+      entry.body = bodyNode;
       entry.hasModel = true;
       entry.modelSpan = span;
 
@@ -3555,7 +3985,7 @@ export class SolarSystemScene {
       //   ⇒ 遍历 group 的直接子节点，删掉所有非 body(root) 的 Mesh。
       //     只删 Mesh，保留 dot/halo 两个 Sprite（它们由 visible 控制，远景仍需要）。
       for (const c of [...g.children]) {
-        if (c === root) continue;
+        if (c === bodyNode) continue;
         if (c.isMesh) {
           // 拾取列表里也要摘掉，否则点到已删除的对象
           const pi = this.pickables.indexOf(c);
@@ -3586,6 +4016,14 @@ export class SolarSystemScene {
       let meshCount = 0;
       root.traverse((o) => { if (o.isMesh) meshCount++; });
       this._glbReady[id] = { span, meshes: meshCount, detailSpan: entry.detailSpan };
+      // 模型就位后立刻把它的材质编进渲染管线：探测器远景被 LOD 隐藏，
+      // 若不预编译，第一次点开它时十几套 PBR 材质会在同一帧编译 → 明显卡顿。
+      if (this.renderer) {
+        try {
+          if (this.renderer.compileAsync) this.renderer.compileAsync(this.scene, this.camera);
+          else this.renderer.compile(this.scene, this.camera);
+        } catch (e) { /* 预编译失败不影响渲染 */ }
+      }
       // 通知外部：模型就位了（app 若正聚焦在这个探测器上，要重算视距）。
       // ⚠️ 必须在**加载完成之后**才通知：加载前 entry.modelSpan 是占位的 3.0，
       //    按它算视距会偏大 → 用户看到"选中了却很远"，模型到位后又要跳一次。
@@ -3664,19 +4102,51 @@ export class SolarSystemScene {
 
   /* ─────────────── 矮行星 ─────────────── */
   async buildDwarfs() {
+    const maxAniso = this.renderer.capabilities.getMaxAnisotropy
+      ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy()) : 8;
     for (const d of DWARF_PLANETS) {
       const r = scaleRadius(d.radius, this.mode);
-      // 谷神星/冥王星用真实测绘纹理（Xen-42 / NASA 数据）
-      const tex = await loadMoonTexture(d.id);
+      // ⭐ 冥王星：换用 New Horizons 官方全球拼接的 8192×4096 高清彩色等距圆柱贴图
+      //    （textures/pluto_8k.jpg，原生 8K 直传不缩图，近看心形冰原/暗色赤道带细节清晰）。
+      //    谷神星等其他矮行星沿用原实测纹理。
+      let tex = null;
+      if (d.id === 'pluto') {
+        tex = await loadDirectTexture('textures/pluto_nh_4k.jpg', { srgb: true, anisotropy: maxAniso });
+      }
+      if (!tex) tex = await loadMoonTexture(d.id);
       const mat = tex
         ? new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.95 })
         : new THREE.MeshStandardMaterial({ color: d.color, roughness: 0.95 });
-      const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 40, 40), mat);
+      if (d.id === 'pluto') {
+        const pnorm = await loadDirectTexture('textures/pluto_normal_4k.png', { srgb: false, anisotropy: maxAniso });
+        if (pnorm) {
+          mat.normalMap = pnorm;
+          mat.normalScale = new THREE.Vector2(0.20, 0.20);
+          mat.roughness = 0.94;
+          mat.needsUpdate = true;
+        }
+      }
+      applySoftTerminator(mat, 0.28, 0.12, this.sunLight.position);
+      const mesh = new THREE.Mesh(new THREE.SphereGeometry(r, 64, 48), mat);
       mesh.name = d.id;
       mesh.userData = { id: d.id, kind: 'dwarf', data: d };
       const group = new THREE.Group();
       group.add(mesh);
       this.scene.add(group);
+      const attachments = [];
+
+      // 冥王星极稀薄的蓝色大气霾辉光（新视野号背光照里著名的大气蓝边，很淡）
+      if (d.id === 'pluto') {
+        this.dynamics = this.dynamics || { layers: [] };
+        const atmo = makeAtmosphereLayer({
+          radius: 1.018, opacity: 0.13, rayleigh: 0.95, mie: 0.25,
+          rgb: [0.62, 0.78, 1.0], rayleighRGB: [0.34, 0.56, 1.0],
+          terminator: 0.10, limb: 1.4, inner: 1.0, cover: 0.0,
+        });
+        group.add(atmo.mesh);
+        attachments.push(atmo.mesh);
+        this.dynamics.layers.push({ kind: 'plutoAtmo', mat: atmo.mat, mesh: atmo.mesh });
+      }
 
       const pts = this._orbitPoints(d);
       const orbit = new THREE.Line(
@@ -3685,7 +4155,7 @@ export class SolarSystemScene {
       );
       this.scene.add(orbit);
 
-      this.bodies.set(d.id, { id: d.id, group, mesh, data: d, r, isDwarf: true, orbit });
+      this.bodies.set(d.id, { id: d.id, group, mesh, data: d, r, isDwarf: true, orbit, attachments });
       this.pickables.push(mesh);
     }
   }
@@ -3768,6 +4238,7 @@ export class SolarSystemScene {
 
     // 屏幕尺寸补偿（需先于标签计算），用上一帧相机位置即可
     this.applyScreenSizeCompensation(this.camera);
+    this._updateSmallBodyFillLight(dt);
 
     // 行星位置
     for (const p of PLANETS) {
@@ -3811,22 +4282,8 @@ export class SolarSystemScene {
       // 轴倾角
       b.group.rotation.z = p.axialTilt * DEG;
 
-      // ★ 地球夜灯层：同步自转角
-      //   夜灯层挂在 group 下（不随 mesh 自转），但它的着色器改用
-      //   **几何体自带 uv** 采样日面贴图 —— 只有当夜灯 mesh 的朝向
-      //   与地球 mesh 完全一致时，同一条视线射线上的采样点才相同，
-      //   陆地掩码才会严格贴合大陆轮廓。
-      //   → 每帧把地球的自转角复制给夜灯/云层 mesh。
-      if (p.id === 'earth') {
-        const dynLayers = this.dynamics && this.dynamics.layers;
-        if (dynLayers) {
-          for (const L of dynLayers) {
-            if (L.kind === 'earthNight' || L.kind === 'earthClouds') {
-              if (L.mesh) L.mesh.rotation.y = b.mesh.rotation.y;
-            }
-          }
-        }
-      }
+      // 地球云壳与夜灯壳均为 earth.mesh 的子节点，已直接继承父级自转与视觉缩放；
+      // 切勿再给 L.mesh.rotation.y 赋 b.mesh.rotation.y，否则会叠加两遍自转角、偏离大陆。
 
       // ★ 土星环：把「行星 → 太阳」的世界方向传给颗粒层，
       //   否则颗粒层（自定义 ShaderMaterial，不吃场景光照）会永远等亮，
@@ -3939,6 +4396,26 @@ export class SolarSystemScene {
     // 两种都走 spacecraftHelioPosition 统一求解，保证与航线终点、距离测量
     // 用的是同一套公式（早先各处各写一份，改一处必漏一处）。
     if (this.showSpacecraft) {
+      // 同一宿主（月球/地球…）上可能停着多台探测器（嫦娥四号、嫦娥五号、月船三号…）。
+      // 旧版用 `id[0]*37 + len*11` 做角度种子，导致 change4 / change5 这类
+      // 前缀与长度都相同的 id 算出同一个角度 → 两台模型原地重叠。
+      // 改为按宿主分组、组内均匀分布经度，天然保证互不重叠。
+      if (!this._hostProbeAngles) {
+        const byHost = {};
+        for (const s of this.spacecrafts) {
+          const h = (s.data.anchor && s.data.anchor.host)
+            || (s.data.returnedTo === 'earth' ? 'earth' : null);
+          if (!h) continue;
+          (byHost[h] = byHost[h] || []).push(s.data.id);
+        }
+        this._hostProbeAngles = {};
+        for (const h in byHost) {
+          const arr = byHost[h];
+          arr.forEach((id, k) => {
+            this._hostProbeAngles[id] = (k / arr.length) * Math.PI * 2 + 0.55;
+          });
+        }
+      }
       for (const s of this.spacecrafts) {
         // 探测器之旅进行中：该探测器的位置由旅程插值接管，
         // 否则每帧的"当前真实位置"计算会把旅程位置覆盖掉。
@@ -3986,7 +4463,8 @@ export class SolarSystemScene {
           // 偏移方向用宿主的公转方位角，避免所有探测器都堆在同一个点上。
           // 用探测器出生日期做种子，保证位置稳定不抖。
           const seed = (sc.id.charCodeAt(0) * 37 + sc.id.length * 11) % 360;
-          const ang = seed * DEG;
+          const ang = (this._hostProbeAngles && this._hostProbeAngles[sc.id] !== undefined)
+            ? this._hostProbeAngles[sc.id] : seed * DEG;
           const tilt = 0.32;                      // 稍微偏出黄道面，避免和环/轨道线重合
           // ⭐ 「贴在球面上」还是「在轨悬浮」——由 anchor.altR 决定（2026-12-09）。
           //
@@ -4626,19 +5104,29 @@ export class SolarSystemScene {
           //   于是所有大卫星都变成同一颗"4px 白球"。
           //   ⇒ 地板改为「母星视觉半径的 10%」与「4px」的**较小者**，
           //      这样近景保留真实比例、远景才给保底可见性。
-          const minSatWorld = Math.min(
-            perPixelAt(dist) * 4 * 0.5,
-            pVis * 0.10
-          );
-          target = Math.max(target, minSatWorld);
-          if (pb) {
-            const gap = b.group.position.distanceTo(pb.group.position) - (pb.rVisual || pb.r || 0);
-            if (gap > 0) target = Math.min(target, gap * 0.45);
+          if (this.focusId === b.id && this.mode !== 'true') {
+            // ⭐ 卫星被选中聚焦时：用「固定的世界视觉半径」，绝不随相机距离缩放！
+            //    旧版 4px 地板按相机到卫星距离算，用户滚轮往前推近，卫星也跟着缩小，
+            //    永远锁死在几个像素上（用户反馈「只能有限放大看不清外貌」的根因）。
+            target = this._moonFocusWorldR(b, pVis, pb);
+          } else {
+            b._focusTargetR = null;
+            const minSatWorld = Math.min(
+              perPixelAt(dist) * 4 * 0.5,
+              pVis * 0.10
+            );
+            target = Math.max(target, minSatWorld);
+            if (pb) {
+              const gap = b.group.position.distanceTo(pb.group.position) - (pb.rVisual || pb.r || 0);
+              if (gap > 0) target = Math.min(target, gap * 0.45);
+            }
+            // 硬上限：再夸张也不能超过母星 60%（否则就是两颗球并排）
+            target = Math.min(target, pVis * 0.60);
           }
-          // 硬上限：再夸张也不能超过母星 60%（否则就是两颗球并排）
-          target = Math.min(target, pVis * 0.60);
           b.mesh.scale.setScalar(target / geoR);
           b.rVisual = target;
+          if (!b.mesh.geometry.boundingSphere) b.mesh.geometry.computeBoundingSphere();
+          b._worldBoundR = (b.mesh.geometry.boundingSphere ? b.mesh.geometry.boundingSphere.radius : geoR) * (target / geoR);
           b.px = (target * 2) / perPixelAt(dist);
         } else {
           const target = Math.max(b.r * this.bodyGain, minWorld);
@@ -4881,6 +5369,21 @@ export class SolarSystemScene {
           const k = haloWorld / Math.max(1e-6, target);
           s.halo.scale.set(k, k, 1);
         }
+      }
+
+      // ⭐⭐ 探测器远景网格 LOD（2026-12-23 切换卡顿优化）：
+      //    全景下探测器只有几个像素，屏幕标记已由 dot + halo 两个 Sprite 清晰承担；
+      //    但此前即便缩成 3 个像素，仍把探测器内部几百个圆柱/方盒/螺栓网格
+      //    （高精度 GLB 模型甚至有几百个子 Mesh）逐个提交 draw call 画一遍 ——
+      //    全景/飞行切换时每帧平白多出上千次 draw call 和上百万个像素级三角形，
+      //    核显在切换镜头时直接掉帧卡顿。
+      //    规则：非聚焦 且 当前已处于「dot 标记可见」状态时，隐藏精细模型 body；
+      //    一旦 modelPx 变大（dot 收起）或用户聚焦它，立刻恢复 body.visible = true。
+      //    判据直接复用上面已经算好的 dot.visible，保证模型绝不会和标记一起消失。
+      for (const s of this.spacecrafts) {
+        if (!s.hasModel || !s.body) continue;
+        const focused = this.focusId && this.focusId === s.data.id;
+        s.body.visible = focused || !(s.dot && s.dot.visible);
       }
     }
   }

@@ -25,6 +25,15 @@ Pure front end plus a tiny local static server. No build step, no backend, and n
 - **Two scale modes**: *Observational* (planets visually enlarged for exploration) and *True Scale* (real radii and distances compressed to an AU-scale scene), switchable with one click.
 - Preset views for the inner solar system, outer solar system, full-system overview, and individual planets. Focus any body to orbit it, inspect data, and read its profile. 8K planet maps, Saturn's rings, Jupiter's Great Red Spot and cloud belts, and solar surface activity are all included.
 
+### Visual upgrade (2026-12)
+- **Earth**: NASA Blue Marble 8K day map + 4K terrain normal + ocean/land roughness mask (oceans glint, land stays matte); a separate 4K cloud shell with a warm sunrise/sunset terminator; **Black Marble city lights** that only appear on the night side (extracted from the warm channel, ocean background forced to zero so the night side stays truly black).
+- **Saturn**: the north polar **hexagon** is the real Cassini natural-colour image (PIA21611), the south polar vortex comes from Cassini's PIA11214 mosaic, both colour-matched into the surrounding golden bands.
+- **Mars**: thin, cirrus-like water-ice clouds — a 4K anisotropic wisp map is baked offline (`tools/bake_mars_wisps.py`) and sampled once per pixel, so the veil stays translucent and the surface reads clearly underneath.
+- **Venus**: smooth, creamy cloud tops from a 4K cloud-deck map re-graded to natural colour (no bump map — the real cloud deck is soft, not plaster).
+- **Neptune**: Voyager 2-derived deep ultramarine map plus a custom ring shader (Galle, Leverrier, Lassell, Arago, Adams and the Adams arc).
+- **Pluto**: New Horizons 4K map with a gentle terrain normal.
+- **Small moons**: Phobos, Deimos, Mimas and Proteus use NASA shape models; focusing any moon or dwarf planet now zooms right down to the surface, with a dedicated fill light so they are readable.
+
 ### Spacecraft missions
 - 32 real spacecraft: Voyager 1/2, New Horizons, Pioneer 10/11, Parker Solar Probe, Juno, Cassini, Galileo, Europa Clipper, Lucy, Psyche, Perseverance, Curiosity, Chang'e 5, Chang'e 4, Chandrayaan-3, Tianwen-1, the ISS, Tiangong, and more.
 - Mission trajectories (launch → gravity assist → flyby → orbit insertion) replay on a timeline, with dates and events at each node. Detail pages include NASA/JPL imagery and mission links.
@@ -103,6 +112,8 @@ src/
   spacecraft-models.js / spacecraft-events.js   Spacecraft models and mission events
   i18n.js / i18n/           English/Chinese dictionaries and dynamic DOM translation
 models/                     GLB models for planets, moons, stations, and Shenlong-X (8K maps embedded)
+  probes/                   30 spacecraft GLBs (23 NASA Eyes models + 7 procedurally built PBR models)
+  moons_glb/                NASA shape models for Phobos, Deimos, Mimas, Proteus
 textures/                   Planet, moon, starfield, and spacecraft imagery
 vendor/                     Three.js r160 and official addons (OrbitControls / GLTFLoader / DRACO)
 航天飞行器/
@@ -122,12 +133,23 @@ docs/screenshots/           README screenshots
 - Shenlong-X dynamics: constant-thrust integration + Newtonian gravity (μ calibrated so every body has a 5-minute circular orbit) + near-circular orbit constraint. The launch segment is a self-contained iframe page with an independent renderer, a procedural high-detail rocket, and an embedded Shenlong-X payload model; it hands control back to the main app through `postMessage` when finished.
 - Station arm collision guard: ray-parity testing (Möller–Trumbore, two mutually perpendicular rays, both must cross an odd number of faces) with mesh-AABB broad phase, stepped in 4° increments and stopped at the first hit.
 - Bilingual runtime: Chinese source strings are dictionary keys, with a MutationObserver layer for dynamic DOM and long-key partial replacement for composed HUD strings. Missing translations fall back to Chinese.
+- **Night-side gate & soft terminator**: `applyNightSideGate()` multiplies the surface colour by `mix(nightMin, 1, day)` in the fragment shader (and scales direct specular), so ambient/hemisphere lights can never grey out the night hemisphere; `applySoftTerminator()` adds a narrow gaussian scatter band instead of brightening the whole dark side.
+- **Small-body focus**: moons/dwarfs cache a fixed world radius while focused (`_moonFocusWorldR`) so zooming in does not fight the screen-size compensation; the wheel floor is computed from the bounding sphere (`max(1.26 r, 1.22 R_bound)`) and a 1.65-intensity fill light tracks the focused body.
+- **Probe models**: all 30 spacecraft load external GLB assets; each model is normalised by its measured bounding span, wrapped in a turntable pivot at the geometric centre, and its materials are pre-compiled (`renderer.compileAsync`) the moment the GLB arrives so the first focus does not stall.
+- **Switch smoothness**: the renderer pre-uploads every texture and compiles the whole scene during the loading overlay (`_prewarmRenderer`), then re-runs an incremental compile after late assets land. Measured on a Radeon 780M (D3D11, 1440×900): repeated switching between planets/moons holds a 16–19 ms frame (p50 16.6 ms, p95 19.7 ms for probes); the very first visit to a planet still pays a one-off shader-compile hitch of roughly 0.2–0.8 s.
+- **Procedural probe modelling**: `tools/pbr_glb.py` is a small numpy+PIL PBR mesh/GLB writer (PV cells, crinkled MLI, radiators, dishes, heatshields, regolith pads, lathes, flag decals); `tools/build_probe_glbs.py` assembles the seven spacecraft that NASA Eyes has no model for (BepiColombo, Solar Orbiter, Chandrayaan-3, Chang'e-5, Chang'e-4, Tianwen-1, Vega 1).
 
 ---
 
 ## 📜 Assets and credits
 
 - Planetary and moon science data / ephemerides: NASA/JPL Planetary Fact Sheet, IAU, NASA Eyes on the Solar System, and other public sources.
+- **Earth**: day map from NASA Blue Marble (8K), night lights from NASA Earth Observatory Black Marble (4K, warm-channel city extraction), clouds from a public 4K cloud composite; normal and ocean-roughness maps derived locally.
+- **Saturn**: band base from a Cassini/SwRI reference map; north polar hexagon from NASA/JPL Cassini **PIA21611** (natural colour, right half); south polar vortex from Cassini **PIA11214** (grayscale mosaic, tinted); both were composited and colour-matched locally by `tools/prep_upgrade_textures.py` and `tools/warm_saturn_pole.py`.
+- **Mars**: albedo map from the public 8K set; the cirrus wisp layer is **procedurally baked** (not a photo) with `tools/bake_mars_wisps.py` to imitate the thin water-ice veils seen by orbiters.
+- **Venus**: 4K cloud-deck texture re-graded to natural creamy colour; **Neptune**: Voyager 2-derived 4K map; **Pluto**: New Horizons 4K map.
+- **Small moons**: shape models and maps for Phobos, Deimos, Mimas and Proteus from NASA Eyes on the Solar System.
+- **Spacecraft**: 23 GLBs (Voyager, Cassini, Curiosity, Perseverance, Opportunity, InSight, New Horizons, Pioneer 10/11, JUICE, Europa Clipper, Psyche, Lucy, Parker Solar Probe, Dawn, Juno, Galileo, Mariner 2, Hayabusa2, OSIRIS-REx, Apollo 11) come from NASA Eyes on the Solar System, downloaded and repacked by `tools/fetch_nasa_models.py`; the other 7 are original procedural models generated by `tools/build_probe_glbs.py`. ISS and Tiangong models are original builds.
 - Textures, spacecraft imagery, and 3D models come from public channels including NASA/JPL and Solar System Scope. They are used for non-commercial learning and demonstration only; copyright remains with their respective owners. Contact the author if any use is inappropriate.
 - Source code is released under the **MIT License** — see [LICENSE](LICENSE).
 

@@ -72,6 +72,9 @@ class App {
     this._initStationUI();
     this._initPicking();
 
+    step('正在预热着色器与高清纹理…');
+    this._prewarmRenderer();
+
     $('#loading').classList.add('hidden');
     // 对比条首帧就要有正确的"屏幕实际大小"（否则第一帧全是 0 宽度）
     this._updateScaleCompare();
@@ -83,11 +86,75 @@ class App {
     //   ⇒ 模型就位时，若正聚焦这个探测器，重新算一次视距。
     this.scene.onGLBModelReady = (id) => {
       if (this.followId === id && !this.flyTo) this.focusOn(id);
+      // 新模型异步就位：后台增量预编译它的材质（不阻塞用户交互）
+      this._scheduleIncrementalCompile();
     };
+    // 后到的异步 GLB 模型也补两轮后台预编译，确保任何切换都不在点击瞬间编译 shader
+    setTimeout(() => this._scheduleIncrementalCompile(), 5000);
+    setTimeout(() => this._scheduleIncrementalCompile(), 14000);
     this._animate();
   }
 
   /* ─────────── 相机控制 ─────────── */
+  /**
+   * 预上传贴图 + 预编译场景内全部材质（消除首次切换天体时的编译/上传卡顿）。
+   *
+   * 原理：Three.js 默认在「某个材质第一次真正画到屏幕的那一帧」才 compile/link 它的
+   * GLSL program 并上传贴图 —— 聚焦新行星时材质变体（normalMap/roughnessMap/自定义
+   * 云/夜灯/大气/环 shader）一次编译十几个程序，主线程同步卡住几百毫秒，表现为
+   * 「点一下天体明显卡一下」。
+   * 这里在 loading 遮罩期间一次性 initTexture + compile（compile 内部用 traverse，
+   * 隐藏物体上的材质也会编译），把编译开销挪到首屏加载阶段一次性完成。
+   */
+  _prewarmRenderer() {
+    const r = this.scene.renderer;
+    const seen = new Set();
+    const initTex = (t) => {
+      if (!t || !t.isTexture || seen.has(t)) return;
+      seen.add(t);
+      try { r.initTexture(t); } catch (e) { /* 忽略个别非普通贴图 */ }
+    };
+    this.scene.scene.traverse((o) => {
+      const mats = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+      for (const m of mats) {
+        if (!m) continue;
+        for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap',
+          'bumpMap', 'alphaMap', 'aoMap', 'specularMap', 'displacementMap']) {
+          if (m[k]) initTex(m[k]);
+        }
+        if (m.uniforms) {
+          for (const u of Object.values(m.uniforms)) {
+            if (u && u.value && u.value.isTexture) initTex(u.value);
+          }
+        }
+      }
+    });
+    try { r.compile(this.scene.scene, this.scene.camera); } catch (e) { console.warn('prewarm compile', e); }
+  }
+
+  _scheduleIncrementalCompile() {
+    clearTimeout(this._incCompileTimer);
+    this._incCompileTimer = setTimeout(() => {
+      const r = this.scene.renderer;
+      try {
+        if (r.compileAsync) r.compileAsync(this.scene.scene, this.scene.camera);
+        else r.compile(this.scene.scene, this.scene.camera);
+      } catch (e) { /* 忽略 */ }
+      // 顺便把新模型的贴图预传上 GPU
+      const seen = new Set();
+      this.scene.scene.traverse((o) => {
+        if (!o.isMesh || !o.material) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (m && m.map && m.map.isTexture && !seen.has(m.map)) {
+            seen.add(m.map);
+            try { r.initTexture(m.map); } catch (e) { /* 忽略 */ }
+          }
+        }
+      });
+    }, 800);
+  }
+
   _initControls() {
     const controls = new OrbitControls(this.scene.camera, this.scene.renderer.domElement);
     controls.enableDamping = true;
@@ -261,6 +328,24 @@ class App {
         //    （`fov + deltaY*0.022`，deltaY 负 ⇒ fov 变小 ⇒ 放大）。
         //    所以这里距离要用 `exp(+deltaY*k)`：deltaY 负 ⇒ 系数 < 1 ⇒ 距离变小。
         //    写成 `exp(-deltaY*k)` 会把手感反过来（实测滚上一格反而退远）。
+        const next = THREE.MathUtils.clamp(
+          cur * Math.exp(e.deltaY * 0.0016),
+          minD, maxD
+        );
+        cam.position.copy(this.controls.target).addScaledVector(off.normalize(), next);
+        return;
+      }
+
+      // ⭐ 小卫星 / 矮行星（2026-12-23）：滚轮不再只调 FOV（4 倍变焦根本看不清火卫一、火卫二
+      //    等小天体），而是像探测器一样**沿视线真实推进视距（dolly）**，能一直拉近看清表面。
+      if (focused && (focused.isMoon || focused.isDwarf)) {
+        const rv = Math.max(1e-5, focused.rVisual || focused.r || 0.01);
+        const minD = Math.max(rv * 1.26, (focused._worldBoundR || rv) * 1.22); // 按包围球半径卡下限，永不钻进不规则岩块内部
+        const initD = this._smallBodyInitD || rv * 5;
+        const maxD = Math.max(initD * 10, rv * 300);
+        const off = cam.position.clone().sub(this.controls.target);
+        const cur = off.length();
+        if (cur < 1e-12) return;
         const next = THREE.MathUtils.clamp(
           cur * Math.exp(e.deltaY * 0.0016),
           minD, maxD
@@ -480,6 +565,25 @@ class App {
       dist = Math.max(span / 0.42 / (2 * tanHalf), span * 1.25);
     }
 
+    // ⭐ 小卫星 / 矮行星初始聚焦视距（2026-12-23）：
+    //   用「贴近后真实的视觉半径」算视距，保证选中后立刻占满约半屏、直接看清外貌。
+    //   不按母星轨道放宽（那是针对聚焦母星本身的逻辑，卫星 focusOn 不走那段）。
+    if (!b.isSpacecraft && (b.isMoon || b.isDwarf)) {
+      const bodyGain = this.scene.bodyGain || 1.0;
+      let effR = b.r || 0.01;
+      if (b.isMoon && b.parent && this.scene._moonFocusWorldR) {
+        // 与 applyScreenSizeCompensation 完全共用同一个固定世界半径，视距恒定可复现
+        effR = this.scene._moonFocusWorldR(b);
+      } else if (b.isDwarf) {
+        effR = (b.rVisual || b.r || 1) * 1.0;
+      }
+      effR = Math.max(effR, 1e-4);
+      dist = effR * 4.6;
+      this._smallBodyInitD = dist;
+    } else {
+      this._smallBodyInitD = 0;
+    }
+
     // ⭐ 紧凑卫星系统：视距放宽到能装下最远卫星的轨道（2026-12-04 修）。
     //   只按本体半径定视距时，聚焦火星后火星直径 ~298px，而火卫二轨道
     //   半径达 7.97 单位（火星半径的 3.5 倍）—— 火卫二落在画面外或
@@ -511,6 +615,16 @@ class App {
     const off = b.isSpacecraft
       ? new THREE.Vector3(0, dist * 0.35, dist)
       : new THREE.Vector3(dist * 0.72, dist * 0.4, dist);
+    // 小卫星/矮行星：偏移长度精确等于 dist，并稍微朝向阳面偏转，让受光面纹理更直观
+    if (!b.isSpacecraft && (b.isMoon || b.isDwarf)) {
+      const sunDir = b.group.position.clone().negate().normalize();
+      if (sunDir.lengthSq() > 0.5) {
+        const dir = off.clone().normalize().lerp(sunDir, 0.32).normalize();
+        off.copy(dir).multiplyScalar(dist);
+      } else {
+        off.normalize().multiplyScalar(dist);
+      }
+    }
     // 启动飞行：终点 = 天体当前位置 + off。飞行中天体会继续公转，
     // 由 _animate 的 flyTo 逻辑每帧重新计算终点。
     this._startFly(id, off);
@@ -2870,6 +2984,7 @@ class App {
   /* ─────────── 主循环 ─────────── */
   _animate() {
     requestAnimationFrame(() => this._animate());
+    if (this._testPauseLoop) return; // 仅自动化截图/基准测试手动步进时使用
     // ⚠️ dt 截断到 0.1 秒是为了防止「切走标签页再切回来」时动画瞬移。
     //    但旅程进度是**按真实时间**推进的，若也用截断值，
     //    低帧率机器（实测无头 Chrome 只有 2 fps）上旅程会慢 5 倍。
@@ -3179,10 +3294,10 @@ class App {
         continue;
       }
       if (s.hasModel) {
-        // 真实模型：慢速自转 + 轻微俯仰，便于看清结构。
-        // 原先 0.9 rad/s 的翻滚太快，经常只拍到天线碟的侧棱。
-        s.body.rotation.y = t * 0.22;
-        s.body.rotation.x = Math.sin(t * 0.35) * 0.22;
+        // 非空间站真实模型：绕居中枢轴缓慢展示旋转 + 极轻俯仰（0.09 rad/s ≈ 70秒一圈），
+        // 太阳翼不会反复侧棱对镜头，也不再快速翻跟头。
+        s.body.rotation.y = t * 0.09;
+        s.body.rotation.x = Math.sin(t * 0.21) * 0.07;
       } else {
         s.body.rotation.y = t * 0.9;
         s.body.rotation.x = t * 0.5;

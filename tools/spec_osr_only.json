@@ -1,0 +1,1 @@
+{"width": 960, "height": 600, "initWaitMs": 4000, "steps": [{"name": "osr", "expr": "window.loadModelUrl(\"/models/probes/osirisrex.glb\",\"osirisrex\")", "timeoutMs": 60000}], "outDir": "D:/自研游戏/太阳系/shots/osr_only"}
