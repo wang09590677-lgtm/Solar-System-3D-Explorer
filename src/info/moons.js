@@ -80,8 +80,8 @@ export const MOON_INFO = {
   phobos: {
     name: '火卫一', en: 'Phobos',
     kicker: '火星最大的卫星 · 正在坠落的"土豆" · 未来的一圈火星环',
-    photo: 'textures/moons/phobos.png', isBody: true,
-    credit: '影像：NASA / JPL-Caltech / HiRISE（火星勘测轨道器）',
+    photo: 'textures/moons/phobos_photo.jpg', isBody: false,
+    credit: '实拍影像：ESA / DLR / FU Berlin · 火星快车 HRSC（PIA10367，不规则外形实拍）',
     summary: '火卫一是一个形状极不规则的小天体，平均直径只有 22 公里，外形像一颗坑坑洼洼的土豆。它距火星表面仅约 6,000 公里，公转周期只有 7 小时 39 分 —— 比火星自转还快，因此在火星天空中是"西升东落"的。',
     meta: [
       ['类型', '天然卫星（不规则形状）'],
@@ -140,8 +140,8 @@ export const MOON_INFO = {
   deimos: {
     name: '火卫二', en: 'Deimos',
     kicker: '火星最外侧的卫星 · 光滑的"土豆" · 火星天空中的一颗亮星',
-    photo: 'textures/moons/deimos.png', isBody: true,
-    credit: '影像：NASA / JPL-Caltech / HiRISE',
+    photo: 'textures/moons/deimos_photo.jpg', isBody: false,
+    credit: '实拍影像：NASA / JPL · 海盗 2 号轨道器（PIA11826）',
     summary: '火卫二是火星两颗卫星中较小、较远的一颗，平均直径仅 12.4 公里。与满身沟槽的火卫一不同，它的表面被一层厚厚的细尘覆盖，看起来相对平滑，撞击坑也不那么锐利。',
     meta: [
       ['类型', '天然卫星（不规则形状）'],
@@ -196,8 +196,8 @@ export const MOON_INFO = {
   io: {
     name: '木卫一', en: 'Io',
     kicker: '太阳系火山活动最剧烈的天体 · 400 多座活火山 · "披萨星球"',
-    photo: 'textures/moons/io.png', isBody: true,
-    credit: '影像：NASA / JPL / 伽利略号（1999 年）',
+    photo: 'textures/moons/io_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JPL · 伽利略号全球彩色拼接（PIA00585）',
     summary: '木卫一是伽利略在 1610 年发现的四颗木星大卫星中最内侧的一颗。它表面被硫与二氧化硫覆盖，呈现出黄、橙、红、白交织的斑驳色彩，被称为"披萨星球"。这里有 400 多座活火山，喷发羽流可高达 500 公里，是太阳系中地质活动最激烈的世界。',
     meta: [
       ['类型', '天然卫星（岩质 · 潮汐加热）'],
@@ -255,8 +255,8 @@ export const MOON_INFO = {
   europa: {
     name: '木卫二', en: 'Europa',
     kicker: '冰壳下的全球海洋 · 搜寻地外生命的首要目标 · "最可能找到鱼的地方"',
-    photo: 'textures/moons/europa.png', isBody: true,
-    credit: '影像：NASA / JPL-Caltech / 伽利略号',
+    photo: 'textures/moons/europa_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JPL · 伽利略号彩色线状地形拼接',
     summary: '木卫二是一颗比月球略小的冰卫星，表面覆盖着一层厚 15–25 公里的水冰壳。冰壳之下，是一个深达 60–150 公里、含水量约为地球全部海洋两倍的液态水海洋 —— 它是太阳系中最有可能存在地外生命的地方。',
     meta: [
       ['类型', '天然卫星（冰质 · 潮汐加热）'],
@@ -317,8 +317,8 @@ export const MOON_INFO = {
   ganymede: {
     name: '木卫三', en: 'Ganymede',
     kicker: '太阳系最大的卫星 · 唯一拥有自身磁场的卫星 · 比水星还大',
-    photo: 'textures/moons/ganymede.png', isBody: true,
-    credit: '影像：NASA / JPL-Caltech / 伽利略号（拼接）',
+    photo: 'textures/moons/ganymede_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JPL · 伽利略号与旅行者全球拼接',
     summary: '木卫三是太阳系中最大的卫星，直径 5,268 公里，比水星还大 8%。它是唯一被确认拥有**自身固有磁场**的卫星，表面由古老的暗色高地与较年轻的亮色沟槽地形交织而成。',
     meta: [
       ['类型', '天然卫星（冰-岩混合）'],
@@ -436,8 +436,8 @@ export const MOON_INFO = {
   amalthea: {
     name: '木卫五', en: 'Amalthea',
     kicker: '最后一颗靠肉眼发现的卫星 · 木星环的"牧羊人" · 红得像一块铁锈',
-    photo: 'textures/moons/amalthea.png', isBody: true,
-    credit: '影像：NASA / JPL / 伽利略号（2000 年）',
+    photo: 'textures/moons/amalthea_photo.jpg', isBody: false,
+    credit: '实拍影像：NASA / JPL · 伽利略号（PIA01073，木卫五真实不规则外形）',
     summary: '木卫五是木星内侧的一颗不规则小卫星，平均半径只有 83.5 公里，形状像一块被啃过的土豆。它是天文学史上最后一颗**通过目视观测发现**的卫星（1892 年），此后的卫星都是靠照相底片发现的。',
     meta: [
       ['类型', '天然卫星（不规则 · 内侧小卫星）'],
@@ -494,8 +494,8 @@ export const MOON_INFO = {
   titan: {
     name: '土卫六', en: 'Titan',
     kicker: '唯一拥有稠密大气的卫星 · 液态甲烷的湖泊与河流 · 惠更斯的着陆点',
-    photo: 'textures/moons/titan.png', isBody: true,
-    credit: '影像：NASA / JPL-Caltech / SSI / 卡西尼号',
+    photo: 'textures/moons/titan_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JPL-Caltech / ASI · 卡西尼号 VIMS 红外全球图 + 大气暖色调',
     summary: '土卫六是太阳系中唯一拥有稠密大气的卫星，地表气压 1.45 bar，比地球还高。它的大气 95% 是氮气，地表有由液态甲烷与乙烷构成的湖泊、河流与海洋 —— 一个以"天然气"为水的世界。',
     meta: [
       ['类型', '天然卫星（冰-岩混合 · 稠密大气）'],
@@ -558,8 +558,8 @@ export const MOON_INFO = {
   rhea: {
     name: '土卫五', en: 'Rhea',
     kicker: '土星第二大卫星 · 一颗"脏雪球" · 可能有自己的微弱环',
-    photo: 'textures/moons/rhea.png', isBody: true,
-    credit: '影像：NASA / JPL-Caltech / SSI / 卡西尼号',
+    photo: 'textures/moons/rhea_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JPL-Caltech / SSI · 卡西尼号',
     summary: '土卫五是土星第二大卫星，直径 1,528 公里，约四分之三由水冰构成。它的表面布满撞击坑，还有明亮的冰崖与网状断裂，是土星系中最"典型"的冰卫星之一。',
     meta: [
       ['类型', '天然卫星（冰质）'],
@@ -618,8 +618,8 @@ export const MOON_INFO = {
     kicker: '南极喷出百公里高的水汽羽流 · 冰下海洋 · 太阳系最活跃的小天体',
     // ⚠️ 用 2:1 的球面贴图（圆形裁切后像"地球仪"）；
     //    textures/probes/enceladus_real.jpg 是竖构图的实拍，裁成圆形会露出大片黑边
-    photo: 'textures/moons/enceladus.png', isBody: true,
-    credit: '表面影像：NASA / JPL-Caltech / SSI / 卡西尼号（2005 年）',
+    photo: 'textures/moons/enceladus_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JPL-Caltech / SSI · 卡西尼号（可见南极虎斑条纹）',
     summary: '土卫二直径只有 504 公里，却从南极裂缝中喷出高达数百公里的水汽与冰粒羽流，直接注入太空。这些羽流中含有盐、有机分子与硅酸盐颗粒 —— 它们来自一个冰壳之下的全球性液态水海洋。',
     meta: [
       ['类型', '天然卫星（冰质 · 潮汐加热）'],
@@ -915,8 +915,8 @@ export const MOON_INFO = {
   titania: {
     name: '天卫三', en: 'Titania',
     kicker: '天王星最大的卫星 · 1,500 公里长的墨西拿峡谷 · 莎士比亚笔下的仙后',
-    photo: 'textures/moons/titania.png', isBody: true,
-    credit: '影像：NASA / JPL / 旅行者 2 号（1986 年）',
+    photo: 'textures/moons/titania_photo.jpg', isBody: false,
+    credit: '实拍影像：NASA / JPL · 旅行者 2 号（PIA01979）',
     summary: '天卫三是天王星最大的卫星，直径 1,578 公里。它的表面有巨大的峡谷系统与密布的撞击坑，还有大片可能由冰火山活动形成的平滑平原。它的所有地形都以莎士比亚戏剧中的人物命名。',
     meta: [
       ['类型', '天然卫星（冰-岩混合）'],
@@ -974,8 +974,8 @@ export const MOON_INFO = {
   oberon: {
     name: '天卫四', en: 'Oberon',
     kicker: '天王星最外层的大卫星 · 古老而坑洼的脸 · 莎士比亚笔下的仙王',
-    photo: 'textures/moons/oberon.png', isBody: true,
-    credit: '影像：NASA / JPL / 旅行者 2 号（1986 年）',
+    photo: 'textures/moons/oberon_photo.jpg', isBody: false,
+    credit: '实拍影像：NASA / JPL · 旅行者 2 号（PIA00034）',
     summary: '天卫四是天王星第二大、也是最外侧的大卫星，直径 1,523 公里。它的表面古老、坑洼，撞击坑底部有暗色物质，可能是冰火山喷出的有机物。',
     meta: [
       ['类型', '天然卫星（冰-岩混合）'],
@@ -1031,8 +1031,8 @@ export const MOON_INFO = {
   ariel: {
     name: '天卫一', en: 'Ariel',
     kicker: '天王星卫星中最亮的一颗 · 年轻的峡谷地形 · 冰火山活动的证据',
-    photo: 'textures/moons/ariel.png', isBody: true,
-    credit: '影像：NASA / JPL / 旅行者 2 号（1986 年）',
+    photo: 'textures/moons/ariel_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JPL · 旅行者 2 号拼接贴图球面渲染（与主场景贴图一致）',
     summary: '天卫一是天王星卫星中最明亮的一颗，直径 1,158 公里。它的表面是天王星系中最年轻的 —— 布满纵横的峡谷、断层与平滑平原，几乎没有大型撞击坑，说明地质活动一直持续到较近的时期。',
     meta: [
       ['类型', '天然卫星（冰-岩混合）'],

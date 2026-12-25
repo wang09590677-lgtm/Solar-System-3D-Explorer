@@ -1,0 +1,8 @@
+{"width": 960, "height": 640, "initWaitMs": 5000, "outDir": "D:/自研游戏/太阳系/shots/landed_calib",
+"steps": [
+ {"name": "change4_a", "expr": "window.loadCalibrated('/models/probes/change4.glb','change4 front',35,22)", "waitMs": 100, "timeoutMs": 60000},
+ {"name": "change4_b", "expr": "window.loadCalibrated('/models/probes/change4.glb','change4 back',205,25)", "waitMs": 100, "timeoutMs": 60000},
+ {"name": "change5_a", "expr": "window.loadCalibrated('/models/probes/change5.glb','change5 lander',28,18)", "waitMs": 100, "timeoutMs": 60000},
+ {"name": "tianwen1_a", "expr": "window.loadCalibrated('/models/probes/tianwen1.glb','tianwen1 surface',28,18)", "waitMs": 100, "timeoutMs": 60000},
+ {"name": "chandrayaan_a", "expr": "window.loadCalibrated('/models/probes/chandrayaan.glb','chandrayaan3',28,18)", "waitMs": 100, "timeoutMs": 60000}
+]}

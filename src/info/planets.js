@@ -642,8 +642,8 @@ export const PLANET_INFO = {
   pluto: {
     name: '冥王星', en: 'Pluto',
     kicker: '矮行星 · 柯伊伯带天体 · 曾经的"第九大行星"',
-    photo: 'textures/moons/pluto.png', isBody: true,
-    credit: '表面纹理：NASA/JHUAPL/SwRI/New Horizons',
+    photo: 'textures/moons/pluto_sphere.jpg', isBody: false,
+    credit: '表面合成预览：NASA / JHUAPL / SwRI · 新视野号全球彩色拼接（与主场景贴图一致）',
     summary: '冥王星曾是太阳系第九大行星，2006 年被重新归类为矮行星。它比月球还小，表面覆盖氮冰、甲烷冰和一氧化碳冰，有一片巨大的心形氮冰平原。2015 年新视野号飞掠，让这颗遥远的冰世界第一次露出真容。',
     meta: [
       ['类型', '矮行星（柯伊伯带）'],

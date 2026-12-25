@@ -33,6 +33,7 @@ import {
   makeNightLights, makePolarVortex, makeAsteroidTwinkle,
   makeAtmosphereLayer, applySoftTerminator,
   makeEarthCloudShell, makeEarthNightMapLights, makeMarsIceClouds, applyNightSideGate,
+  makeEnceladusPlumes,
 } from './dynamics.js';
 import { makeSpacecraftModel } from './spacecraft-models.js';
 import { buildCodeSun } from './sun-code.js';
@@ -3507,6 +3508,9 @@ export class SolarSystemScene {
           });
         } else {
           mat = new THREE.MeshStandardMaterial({ map: tex, color: 0xffffff, roughness: 0.95 });
+          // 木卫二 / 土卫五冰壳反照率很高，压一点材质本色防止高反照率下纹理细节过曝
+          if (m.id === 'europa') mat.color.setHex(0xf6f2ea);
+          if (m.id === 'rhea') mat.color.setHex(0xffffff);
         }
         // 偏小的不规则卫星（木卫五等）不再用光滑圆球，用确定性多频起伏的不规则岩块
         if (m.radius < 120) {
@@ -3529,9 +3533,16 @@ export class SolarSystemScene {
       group.add(mesh);
       this.scene.add(group);
 
+      // 土卫二南极水汽羽流：挂在 mesh 局部坐标（南极朝局部 -Y），随 mesh.scale 同步缩放
+      let plumes = null;
+      if (m.id === 'enceladus') {
+        plumes = makeEnceladusPlumes(r);
+        mesh.add(plumes);
+      }
+
       this.bodies.set(m.id, {
         id: m.id,
-        group, mesh, data: m, r, isMoon: true,
+        group, mesh, data: m, r, isMoon: true, plumes,
         // 月球 GLB 几何体是单位半径，setMode 不能按新半径重建 SphereGeometry。
         unitGeo: useGLB,
         parent: m.parent, moonA: m.a, moonPeriod: m.period, moonE: m.e ?? 0,
@@ -3771,7 +3782,10 @@ export class SolarSystemScene {
         .addScaledVector(up, dist * 0.52).addScaledVector(right, dist * 0.45);
       L.target.position.copy(tp);
       L.target.updateMatrixWorld();
-      const want = 1.65;
+      // 大卫星（半径 ≥700 km，木卫二/土卫五/木卫三/土卫六等冰壳反照率高）
+      // 太阳主光源已是 3.6 强度点光源，补光只给柔和擦光以免冰壳过曝发白。
+      const mr = (tb.data && tb.data.radius) || 0;
+      const want = mr >= 700 ? 0.35 : (mr >= 300 ? 0.85 : 1.65);
       L.intensity += (want - L.intensity) * Math.min(1, (dt || 0.016) * 8);
     } else if (L.intensity > 0.001) {
       L.intensity *= Math.pow(0.9, (dt || 0.016) * 60);
@@ -3943,6 +3957,8 @@ export class SolarSystemScene {
       entry.body = bodyNode;
       entry.hasModel = true;
       entry.modelSpan = span;
+      // 居中枢轴局部坐标系内的最低点 y（着陆贴地时用它把模型底面精确落在球面上）
+      entry.modelLocalMinY = box.min.y - center.y;
 
       // ⭐ 细节尺度 detailSpan：这个模型「最小值得看的部件」有多大（世界单位）。
       //
@@ -4170,6 +4186,12 @@ export class SolarSystemScene {
 
     // ── 航迹动画：虚线相位滚动 + 沿线游走的流光点 ──
     const now = performance.now() * 0.001;
+    // 土卫二等动态羽流特效：推进时间 uniform 与粒子屏幕像素系数
+    for (const [, b] of this.bodies) {
+      if (b.plumes && b.plumes.userData && b.plumes.userData.update) {
+        b.plumes.userData.update(now, this.renderer, this.camera);
+      }
+    }
     if (this.routeLines && this.routeLines.length) {
       for (const ln of this.routeLines) {
         ln.material.uniforms.uTime.value = now;
@@ -4427,9 +4449,50 @@ export class SolarSystemScene {
           //    不更新的话尺寸按"深空模式"算，道具会变成球心处一团白光。
           s.anchorWorld = s.group.position.clone();
           s.anchorHostId = null;
+          s.landedSurface = false;
+          s.group.quaternion.identity();
           continue;
         }
         const sc = s.data;
+
+        // ── 表面着陆（landedAt）：精确落在目标天体表面指定经纬，沿当地法线立正 ──
+        //   · 位置 = 宿主球心 + 表面世界法线 × (宿主视觉半径 + 底面抬升量)，
+        //     底面抬升量 = -modelLocalMinY × group.scale，保证足垫/车轮正好接触月壤/火星地面；
+        //   · 世界法线由宿主 mesh 局部方向经 matrixWorld 变换得到 → 跟随宿主自转、公转与倾角；
+        //   · 模型本体系 +Y 对齐法线（不随 s.body 自转，见 app.js 的 landedSurface 分支）。
+        if (sc.landedAt && sc.landedAt.host) {
+          const hb = this.bodies.get(sc.landedAt.host);
+          if (hb && hb.mesh) {
+            const mesh = hb.mesh;
+            mesh.updateWorldMatrix(true, false);
+            const lat = (sc.landedAt.lat || 0) * DEG;
+            const lon = ((sc.landedAt.lon || 0) + (sc.landedAt.lonOffset || 0)) * DEG;
+            const dirLocal = new THREE.Vector3(
+              Math.sin(lon) * Math.cos(lat),
+              Math.sin(lat),
+              Math.cos(lon) * Math.cos(lat)
+            );
+            const n = dirLocal.transformDirection(mesh.matrixWorld).normalize();
+            const center = new THREE.Vector3();
+            mesh.getWorldPosition(center);
+            const R = (hb.rVisual || hb.r) || 1;
+            const span = s.modelSpan || 3.0;
+            const minY = (s.modelLocalMinY != null) ? s.modelLocalMinY : (-0.18 * span);
+            const gs = s.group.scale.x || 1;
+            const lift = -minY * gs;
+            s.group.position.copy(center).addScaledVector(n, R + lift + R * 0.0008);
+            s.group.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+            s.landedSurface = true;
+            s.surfaceNormalWorld = n.clone();
+            s.surfaceHostId = hb.id;
+            s.group.visible = true;
+            s.anchorWorld = s.group.position.clone();
+            s.anchorHostId = hb.id;
+            continue;
+          }
+        }
+        s.landedSurface = false;
+
         const hostId = sc.anchor && sc.anchor.host;
 
         // ── 「已返回地球」的探测器：停在地球表面 ──────────────────────
@@ -5306,7 +5369,7 @@ export class SolarSystemScene {
         //
         //    做法：模型高度锁定为宿主**视觉半径**的固定百分比，
         //    于是「探测器 / 星球」的比例恒为常数，缩放到哪一档都一样。
-        const hostIdSc = s.data.anchor && s.data.anchor.host;
+        const hostIdSc = (s.data.anchor && s.data.anchor.host) || (s.data.landedAt && s.data.landedAt.host);
         const hostBody = (hostIdSc ? this.bodies.get(hostIdSc) : null)
           || (s.data.returnedTo === 'earth' ? this.bodies.get('earth') : null);
         if (hostBody) {

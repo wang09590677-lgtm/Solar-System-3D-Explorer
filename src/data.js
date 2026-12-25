@@ -317,7 +317,7 @@ export const SPACECRAFT = [
   {
     id: 'dawn', model: 'models/probes/dawn.glb', name: '黎明号', en: 'Dawn', status: 'complete',
     // 2018 年燃料耗尽后被留在谷神星轨道上 —— 它现在「在谷神星」。
-    anchor: { host: 'ceres' }, color: '#63e6be',
+    anchor: { host: 'ceres', altR: 1.45 }, color: '#63e6be',
     launched: '2007-09-27',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '唯一环绕过矮行星（灶神星和谷神星）并使用离子推进的探测器，2018 年任务结束。',
@@ -367,6 +367,7 @@ export const SPACECRAFT = [
     id: 'mars2020', model: 'models/probes/mars2020.glb', name: '毅力号 & 天际号', en: 'Perseverance & Ingenuity', status: 'active',
     // 2021 年着陆火星耶泽罗陨石坑，一直在火星表面工作。
     anchor: { host: 'mars' }, color: '#ff8787',
+    landedAt: { host: 'mars', lat: 18.38, lon: 77.58, name: '耶泽罗陨石坑' },
     launched: '2020-07-30',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '2021 年着陆火星耶泽罗陨石坑。携带的"天际号"Ingenuity 完成了人类首次火星动力飞行。',
@@ -377,6 +378,7 @@ export const SPACECRAFT = [
     id: 'chandrayaan', model: 'models/probes/chandrayaan.glb', name: '月船3号', en: 'Chandrayaan-3', status: 'complete',
     // 2023 年 8 月月球南极着陆，着陆器与月球车均在月面。
     anchor: { host: 'moon' }, color: '#f8f0fc',
+    landedAt: { host: 'moon', lat: -69.37, lon: 32.35, name: '月球南极 Shiv Shakti 点' },
     launched: '2023-07-14',
     launchSite: 'sriharikota',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '2023 年 8 月 23 日在月球南极附近成功着陆，印度成为第四个实现月面软着陆的国家。',
@@ -391,6 +393,7 @@ export const SPACECRAFT = [
     //    → 当前位置按 anchor 规则「在月球」；
     //    → 旅程演示按 returned 规则「一路演到返回地球为止」。
     anchor: { host: 'moon' }, returned: '2020-12-16', color: '#e599f7',
+    landedAt: { host: 'moon', lat: 43.06, lon: -51.92, name: '风暴洋吕姆克山（着陆器）' },
     launched: '2020-11-23',
     launchSite: 'wenchang',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '2020 年 12 月从月球带回约 1.7 kg 样品，是 44 年来人类首次月球采样返回。',
@@ -402,8 +405,9 @@ export const SPACECRAFT = [
     // 2020 年把样品舱送回地球后，探测器本体继续飞往小行星 1998 KY26（2031 年抵达）。
     // returnedTo: 'earth' → 当前状态展示时**停在地球表面**（样品已在此交接），
     // 真实飞行轨迹仍由 SPACECRAFT_ROUTES 展示。
+    // 本体已离开地球轨道，正巡航飞往下一个小行星 1998 KY26（不再悬浮在地球轨道）
     anchor: { au: 1.42, lon: 335.0, lat: -3.0 }, returned: '2020-12-05',
-    returnedTo: 'earth', color: '#ffa8a8',
+    color: '#ffa8a8',
     launched: '2014-12-03',
     launchSite: 'tanegashima',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '在小行星"龙宫"上取样并投下小型探测器，2020 年携样本返回地球。',
@@ -413,8 +417,9 @@ export const SPACECRAFT = [
   {
     id: 'osirisrex', model: 'models/probes/osirisrex.glb', name: '欧西里斯-REx', en: 'OSIRIS-REx', status: 'complete',
     // 样品舱 2023 年落回地球；本体改名为 OSIRIS-APEX，正在飞往小行星阿波菲斯（2029 年抵达）。
+    // 本体更名 OSIRIS-APEX 正飞往小行星阿波菲斯（不再悬浮在地球轨道）
     anchor: { au: 1.75, lon: 70.0, lat: -2.0 }, returned: '2023-09-24',
-    returnedTo: 'earth', color: '#ffe066',
+    color: '#ffe066',
     launched: '2016-09-08',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '在小行星贝努埃采样并于 2023 年送回 121.6 克样品，是迄今带回地外样本最多的任务。',
@@ -459,6 +464,7 @@ export const SPACECRAFT = [
   {
     id: 'change4', model: 'models/probes/change4.glb', name: '嫦娥四号 & 玉兔二号', en: "Chang'e 4 & Yutu-2", status: 'active',
     anchor: { host: 'moon' }, color: '#d0bfff',
+    landedAt: { host: 'moon', lat: -45.45, lon: 177.6, name: '冯·卡门撞击坑（月球背面）' },
     launched: '2018-12-08',
     launchSite: 'xichang',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '人类首次在月球背面软着陆（冯·卡门撞击坑）。玉兔二号是月球上工作时间最长的月球车，累计行驶超过 1600 米。',
@@ -468,6 +474,7 @@ export const SPACECRAFT = [
   {
     id: 'apollo11', model: 'models/probes/apollo11.glb', name: '阿波罗11号着陆器', en: 'Apollo 11 LM Eagle', status: 'complete',
     anchor: { host: 'moon' }, color: '#ffec99',
+    landedAt: { host: 'moon', lat: 0.674, lon: 23.473, name: '静海（Mare Tranquillitatis）' },
     launched: '1969-07-16',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '1969 年 7 月 20 日静海着陆，人类第一次踏上另一个天体。上升级返回轨道，下降级至今仍在月面。',
@@ -477,6 +484,7 @@ export const SPACECRAFT = [
   {
     id: 'tianwen1', model: 'models/probes/tianwen1.glb', name: '天问一号 & 祝融号', en: 'Tianwen-1 & Zhurong', status: 'active',
     anchor: { host: 'mars' }, color: '#ff922b',
+    landedAt: { host: 'mars', lat: 25.06, lon: 109.92, name: '乌托邦平原' },
     launched: '2020-07-23',
     launchSite: 'wenchang',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '中国首次火星探测任务，一次实现「环绕、着陆、巡视」。祝融号 2021 年 5 月在乌托邦平原着陆，使中国成为第二个在火星表面成功运行巡视器的国家。',
@@ -486,6 +494,7 @@ export const SPACECRAFT = [
   {
     id: 'curiosity', model: 'models/probes/curiosity.glb', name: '好奇号', en: 'Curiosity', status: 'active',
     anchor: { host: 'mars' }, color: '#74c0fc',
+    landedAt: { host: 'mars', lat: -4.59, lon: 137.44, name: '盖尔撞击坑' },
     launched: '2011-11-26',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '2012 年在盖尔撞击坑着陆，用「空中吊车」方式放下。已确认火星曾经存在适合微生物生存的湖泊环境。',
@@ -495,6 +504,7 @@ export const SPACECRAFT = [
   {
     id: 'opportunity', model: 'models/probes/opportunity.glb', name: '机遇号', en: 'Opportunity', status: 'complete',
     anchor: { host: 'mars' }, color: '#a9e34b',
+    landedAt: { host: 'mars', lat: -1.95, lon: -5.50, name: '子午线高原' },
     launched: '2003-07-07',
     launchSite: 'cape',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '设计寿命 90 天，实际工作了 14 年多、行驶 45.16 km，是地外天体上行驶距离最长的车辆。2018 年沙尘暴后失联。',
@@ -504,6 +514,7 @@ export const SPACECRAFT = [
   {
     id: 'insight', model: 'models/probes/insight.glb', name: '洞察号', en: 'InSight', status: 'complete',
     anchor: { host: 'mars' }, color: '#ffa94d',
+    landedAt: { host: 'mars', lat: 4.50, lon: 135.62, name: '极乐平原（Elysium Planitia）' },
     launched: '2018-05-05',
     launchSite: 'vandenberg',  // 发射场 key，见 ephemeris.js LAUNCH_SITES
     desc: '首个专门探测火星内部结构的着陆器，用地震仪记录了 1300 多次火星震。2022 年因太阳能板积尘而任务结束。',

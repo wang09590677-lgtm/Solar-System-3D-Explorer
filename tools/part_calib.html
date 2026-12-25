@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Part Calibration</title>
+<script type="importmap">
+{ "imports": { "three": "/vendor/three.module.js", "three/addons/": "/vendor/" } }
+</script>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1020; overflow: hidden; font-family: sans-serif; }
+  #tag { position: fixed; left: 14px; top: 10px; color: #9fd0ff; font-size: 20px; font-weight: bold; z-index: 10; text-shadow: 0 1px 3px #000; }
+  #sub { position: fixed; left: 14px; bottom: 10px; color: #ffdd88; font-size: 14px; z-index: 10; text-shadow: 0 1px 3px #000; }
+  #axes2d { position: fixed; inset: 0; pointer-events: none; z-index: 5; }
+</style>
+</head>
+<body>
+<div id="tag">loading...</div>
+<div id="sub"></div>
+<svg id="axes2d" width="100%" height="100%"></svg>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from '/vendor/GLTFLoader.js';
+import { DRACOLoader } from '/vendor/DRACOLoader.js';
+import { KTX2Loader } from '/vendor/loaders/KTX2Loader.js';
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setPixelRatio(1);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.15;
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x141b2e);
+const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.001, 1000);
+
+const es = new THREE.Scene();
+const domeGeo = new THREE.SphereGeometry(10, 32, 16);
+es.add(new THREE.Mesh(domeGeo, new THREE.MeshBasicMaterial({ color: 0x2a344d, side: THREE.BackSide })));
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(es, 0.05).texture;
+
+scene.add(new THREE.HemisphereLight(0xd0e0ff, 0x504840, 1.4));
+const key = new THREE.DirectionalLight(0xfff4e2, 3.0); key.position.set(4, 6, 7); scene.add(key);
+const rim = new THREE.DirectionalLight(0x9fc4ff, 1.4); rim.position.set(-5, 3, -5); scene.add(rim);
+
+const holder = new THREE.Group(); scene.add(holder);
+const ktx2 = new KTX2Loader().setTranscoderPath('/vendor/basis/').detectSupport(renderer);
+
+window.loadCalibrated = async (url, label, azDeg = 28, elDeg = 18) => {
+  while (holder.children.length) { const c = holder.children.pop(); holder.remove(c); }
+  const draco = new DRACOLoader(); draco.setDecoderPath('/vendor/draco/'); draco.setWorkerLimit(2);
+  const loader = new GLTFLoader(); loader.setDRACOLoader(draco); loader.setKTX2Loader(ktx2);
+  const gltf = await new Promise((res, rej) => loader.load(url, res, undefined, rej));
+  draco.dispose();
+  const root = gltf.scene;
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(root);
+  const center = box.getCenter(new THREE.Vector3());
+  const size = box.getSize(new THREE.Vector3());
+  const span = Math.max(size.x, size.y, size.z) || 1;
+  root.position.sub(center);
+  const wrap = new THREE.Group(); wrap.add(root); wrap.scale.setScalar(2.4 / span);
+  holder.add(wrap);
+  wrap.updateMatrixWorld(true);
+
+  // camera at az/el looking at origin
+  const az = azDeg * Math.PI / 180, el = elDeg * Math.PI / 180;
+  const R = 5.6;
+  camera.position.set(Math.sin(az) * Math.cos(el) * R, Math.sin(el) * R, Math.cos(az) * Math.cos(el) * R);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld(true);
+  camera.updateProjectionMatrix();
+
+  renderer.render(scene, camera);
+
+  // draw 3D axes in 2D SVG: origin at center, directions projected onto screen
+  const proj = (v) => { const p = v.clone().project(camera); return [(p.x * 0.5 + 0.5) * innerWidth, (-p.y * 0.5 + 0.5) * innerHeight]; };
+  const o = proj(new THREE.Vector3(0, 0, 0));
+  const L = 0.55 * 2.4; // 0.55 * span in world units (since span*scale = 2.4)
+  const ax = [
+    { v: new THREE.Vector3(L, 0, 0), c: '#ff5566', t: '+X' },
+    { v: new THREE.Vector3(-L, 0, 0), c: '#ff8899', t: '-X' },
+    { v: new THREE.Vector3(0, L, 0), c: '#55ff88', t: '+Y' },
+    { v: new THREE.Vector3(0, -L, 0), c: '#88ffaa', t: '-Y' },
+    { v: new THREE.Vector3(0, 0, L), c: '#55aaff', t: '+Z' },
+    { v: new THREE.Vector3(0, 0, -L), c: '#99ccff', t: '-Z' },
+  ];
+  let svg = `<line x1="${o[0]}" y1="${o[1]}" x2="${o[0]+8}" y2="${o[1]}" stroke="#fff" opacity="0"/>`;
+  for (const a of ax) {
+    const p1 = proj(a.v);
+    svg += `<line x1="${o[0]}" y1="${o[1]}" x2="${p1[0]}" y2="${p1[1]}" stroke="${a.c}" stroke-width="2" opacity="0.85"/>`;
+    svg += `<text x="${p1[0]+4}" y="${p1[1]-4}" fill="${a.c}" font-size="15" font-weight="bold" stroke="#000" stroke-width="3" paint-order="stroke">${a.t} (±0.5 span)</text>`;
+  }
+  // draw 0.2 span tick marks along +X/+Y/+Z directions? Also draw bbox wireframe labels of half-extents
+  const half = [size.x / span / 2, size.y / span / 2, size.z / span / 2];
+  svg += `<rect x="10" y="40" width="430" height="52" fill="rgba(0,0,0,0.6)"/>`;
+  svg += `<text x="16" y="60" fill="#ffdd88" font-size="13">bbox size / span: X=${half[0].toFixed(2)}*2  Y=${half[1].toFixed(2)}*2  Z=${half[2].toFixed(2)}*2</text>`;
+  svg += `<text x="16" y="80" fill="#ffdd88" font-size="13">单位坐标：中心=(0,0,0)，箭头末端代表 ±0.55 倍最大边长</text>`;
+  document.getElementById('axes2d').innerHTML = svg;
+  document.getElementById('tag').textContent = label || url;
+  document.getElementById('sub').textContent = `${label} | bbox=${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}`;
+  return { size: size.toArray() };
+};
+window.__ready = true;
+</script>
+</body>
+</html>

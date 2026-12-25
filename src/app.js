@@ -12,6 +12,7 @@ import { hasDetail } from './info/index.js';
 import { Pilot } from './pilot.js';
 import { StationControl } from './station-control.js';
 import { t, tf, lang, toggleLang, applyStatic, applyAuto } from './i18n.js';
+import { PartLabelManager, partsListHtml } from './part-labels.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
@@ -70,6 +71,8 @@ class App {
     this._initNav();
     this._initUI();
     this._initStationUI();
+    this.partLabels = new PartLabelManager(this);
+    this.partLabels.bindPanelEvents();
     this._initPicking();
 
     step('正在预热着色器与高清纹理…');
@@ -333,6 +336,7 @@ class App {
           minD, maxD
         );
         cam.position.copy(this.controls.target).addScaledVector(off.normalize(), next);
+        this._clampLandedCamera();
         return;
       }
 
@@ -351,6 +355,7 @@ class App {
           minD, maxD
         );
         cam.position.copy(this.controls.target).addScaledVector(off.normalize(), next);
+        this._clampLandedCamera();
         return;
       }
 
@@ -436,6 +441,7 @@ class App {
     // 即使操控已退出（stationCtl 为 null），只要面板里还残留舱室 HTML（#mod-back），
     // 同样要先还原信息面板骨架，否则 _renderInfo 会再次抛异常。
     if (document.querySelector('#mod-back')) this._closeModuleInfo();
+    if (this.partLabels) this.partLabels.onSelectChanged(id, kind);
     // 切换选中对象时清掉上一条航线（_toggleRoute 不会走这里，不受影响）
     if (this.scene.routeId && this.scene.routeId !== id) {
       this.scene.clearRoute();
@@ -605,6 +611,22 @@ class App {
       }
     }
 
+    // 着陆在星球表面的探测器：相机沿表面法线偏上方看过去（避免钻入星球或贴着地平线看不清）
+    let landedOff = null;
+    if (b.isSpacecraft && b.scEntry && b.scEntry.data && b.scEntry.data.landedAt) {
+      const la = b.scEntry.data.landedAt;
+      const hostB = this.scene.bodies.get(la.host);
+      const n = (b.scEntry.surfaceNormalWorld
+        || (hostB ? b.scEntry.group.position.clone().sub(hostB.group.position).normalize() : new THREE.Vector3(0, 1, 0))).clone().normalize();
+      // 偏向太阳方向（顺光面能看清模型与月壤纹理）
+      const toSun = (hostB ? hostB.group.position.clone() : new THREE.Vector3()).sub(b.scEntry.group.position).negate().normalize();
+      let side = toSun.clone().sub(n.clone().multiplyScalar(toSun.dot(n)));
+      if (side.lengthSq() < 1e-6) side = new THREE.Vector3(1, 0, 0).sub(n.clone().multiplyScalar(n.x));
+      side.normalize();
+      const el = 36 * Math.PI / 180;
+      landedOff = n.clone().multiplyScalar(Math.sin(el)).addScaledVector(side, Math.cos(el)).multiplyScalar(dist * 1.42);
+    }
+
     // 天体用斜向偏移（0.72, 0.4, 1）能同时看到球面与环，观感最好。
     //
     // ⭐ 探测器改用一个**更"正对"**的方向（2026-12-09）：
@@ -612,9 +634,10 @@ class App {
     //   撞在模型的某个端部/单根梁上（实测 ISS 放大后只看到一根桁架梁的特写）。
     //   改成正前方略偏上（0, 0.35, 1）—— 视线落在主体中心，
     //   滚轮推进时一路看进去，先见整体再见面板分格。
-    const off = b.isSpacecraft
-      ? new THREE.Vector3(0, dist * 0.35, dist)
-      : new THREE.Vector3(dist * 0.72, dist * 0.4, dist);
+    const off = landedOff ? landedOff
+      : (b.isSpacecraft
+        ? new THREE.Vector3(0, dist * 0.35, dist)
+        : new THREE.Vector3(dist * 0.72, dist * 0.4, dist));
     // 小卫星/矮行星：偏移长度精确等于 dist，并稍微朝向阳面偏转，让受光面纹理更直观
     if (!b.isSpacecraft && (b.isMoon || b.isDwarf)) {
       const sunDir = b.group.position.clone().negate().normalize();
@@ -622,6 +645,11 @@ class App {
         const dir = off.clone().normalize().lerp(sunDir, 0.32).normalize();
         off.copy(dir).multiplyScalar(dist);
       } else {
+        off.normalize().multiplyScalar(dist);
+      }
+      // 土卫二：稍微从南半球斜上方看过去，让南极虎斑裂缝与喷射羽流正对镜头而不是藏在背面
+      if (id === 'enceladus') {
+        off.y = -Math.abs(off.y) - dist * 0.42;
         off.normalize().multiplyScalar(dist);
       }
     }
@@ -637,6 +665,24 @@ class App {
    * @param {THREE.Vector3|null} offset 相机相对目标的最终偏移
    * @param {THREE.Vector3|null} lookAt 只转视线、不动相机时的固定世界目标点
    */
+  /** 着陆探测器视角防钻地：保证相机与宿主球心的距离始终大于宿主视觉半径 */
+  _clampLandedCamera() {
+    const fid = this.followId;
+    if (!fid || !this.scene || !this.scene.spacecrafts) return;
+    const s = this.scene.spacecrafts.find(x => x.data.id === fid);
+    if (!s || !s.landedSurface || !s.surfaceHostId) return;
+    const hb = this.scene.bodies.get(s.surfaceHostId);
+    if (!hb || !hb.group) return;
+    const cam = this.scene.camera;
+    const R = Math.max(hb.rVisual || 0, hb.r || 0, hb._worldBoundR || 0);
+    const v = cam.position.clone().sub(hb.group.position);
+    const d = v.length();
+    const minD = R * 1.025;
+    if (d < minD && d > 1e-9) {
+      cam.position.copy(hb.group.position).addScaledVector(v.normalize(), minD);
+    }
+  }
+
   _startFly(targetId, offset, lookAt = null) {
     const cam = this.scene.camera;
     const targetPos = targetId
@@ -1806,7 +1852,7 @@ class App {
       if (d.e != null) rows.push(['轨道偏心率', d.e.toFixed(4)]);
       if (d.i != null) rows.push(['轨道倾角', `${d.i.toFixed(3)}°`]);
     } else if (kind === 'spacecraft') {
-      rows.push(['状态', this._statusCn(d.status)]);
+      rows.push(['状态', d.landedAt ? '🟢 已着陆表面' : this._statusCn(d.status)]);
       rows.push(['发射日期', d.launched]);
       const site = d.launchSite ? LAUNCH_SITES[d.launchSite] : null;
       if (site) {
@@ -1814,6 +1860,11 @@ class App {
         rows.push(['场址坐标', `${Math.abs(site.lat).toFixed(1)}°${site.lat >= 0 ? 'N' : 'S'} ${Math.abs(site.lon).toFixed(1)}°${site.lon >= 0 ? 'E' : 'W'}`]);
       }
       if (d.au > 0) rows.push(['当前距太阳', `${d.au} AU`]);
+      if (d.landedAt) {
+        const hostMap = { moon: '月球', mars: '火星', venus: '金星', earth: '地球', ceres: '谷神星' };
+        const hn = hostMap[d.landedAt.host] || d.landedAt.host;
+        rows.push(['着陆位置', `${hn}表面 · ${d.landedAt.name || ''}`]);
+      }
     }
 
     $('#info-title').textContent = d.name;
@@ -1842,8 +1893,10 @@ class App {
         ? `<button id="btn-tour" class="route-btn tour-btn">🚀 ${d.name}之旅</button>` : '';
       const routeInfo = `<div id="route-hint" class="route-hint" hidden></div>`;
       const lk = d.link ? `<a class="src" href="${d.link}" target="_blank" rel="noopener">查看官方状态页 ↗</a>` : '';
-      extra.innerHTML = photo + ms + routeBtn + tourBtn + routeInfo + lk + this._detailBtnHtml(d);
+      extra.innerHTML = photo + ms + routeBtn + tourBtn + routeInfo + lk
+        + partsListHtml(d.id) + this._detailBtnHtml(d);
       extra.style.display = '';
+      if (this.partLabels) this.partLabels.bindPanelEvents();
       if (hasRoute) $('#btn-show-route').addEventListener('click', () => this._toggleRoute(d.id));
       if (hasTour) {
         $('#btn-tour').addEventListener('click', () => {
@@ -2156,6 +2209,7 @@ class App {
     const m = c.modules[idx];
     this._stModuleIdx = idx;
     this._stModuleOpen = true;
+    if (this.partLabels) this.partLabels.disable();
     const panel = $('#info-panel');
     const body = $('#info-body');
     if (!panel || !body) return;
@@ -3258,6 +3312,7 @@ class App {
 
     // OrbitControls 更新阻尼/惯性。用户的滚轮与拖拽在这一步生效。
     this.controls.update();
+    this._clampLandedCamera();
 
     // 「遥望地球」指示标：地球在视野内 → 上方悬浮箭头；
     // 在地球背面/画面外 → 贴屏幕边缘的指向标（含距离与方位），
@@ -3280,6 +3335,15 @@ class App {
       //    空间站照样被自转（实测：每帧 rotation.y 在 3.6~5.9 间乱跳）。
       //    真正可靠的标识是 data.anchor.orbitStation（'iss' / 'tiangong'），
       //    再兜一个 id 白名单。
+      if (s.landedSurface) {
+        // 着陆探测器固定停在星球表面，姿态由 scene.js 按表面法线立正，不做展示自转
+        if (s.body) {
+          if (s.body.rotation.x !== 0) s.body.rotation.x = 0;
+          if (s.body.rotation.y !== 0) s.body.rotation.y = 0;
+          if (s.body.rotation.z !== 0) s.body.rotation.z = 0;
+        }
+        continue;
+      }
       const isStation = !!(s.data && (
         (s.data.control && s.data.control.type === 'station')
         || (s.data.anchor && s.data.anchor.orbitStation)
@@ -3320,6 +3384,9 @@ class App {
     //   6 帧间隔意味着切模式后 6 秒才更新，看起来像"没生效"。
     this._scTick = (this._scTick || 0) + 1;
     if (this._scTick % 3 === 0) this._updateScaleCompare();
+
+    // 探测器关键部件 3D 标注（每帧跟随部件投影位置、处理悬停拾取）
+    if (this.partLabels) this.partLabels.update(t);
 
     this.scene.renderer.render(this.scene.scene, cam);
   }

@@ -1192,3 +1192,228 @@ export function applyNightSideGate(material, nightMin = 0.05, sunDirUniform = nu
   material.needsUpdate = true;
   return { uGateSunDir, uNightMin };
 }
+
+/**
+ * 土卫二（Enceladus）南极裂缝羽流
+ * ─────────────────────────────────────────────────────────────
+ * 物理依据（卡西尼号 2005–2015 年实测）：
+ *  · 羽流源自南极“虎斑”裂缝（Sulci，位于南纬 ~80° 附近的 4 条平行断裂带）；
+ *  · 喷出物 90% 以上是水蒸气与冰晶（在太空中极快膨胀减速，呈冷雾状扩散羽）；
+ *  · 同时携带硅酸盐纳米颗粒（深海热液喷口证据）与富含有机物的冰粒——
+ *    本特效用冷蓝白冰晶颗粒 + 少量暖金/米白硅酸盐颗粒共同表现。
+ *
+ * 局部坐标约定：南极位于局部 -Y 方向；以子节点挂到 Enceladus 的 mesh 下
+ * （geometry 半径 = r），mesh.scale 改变时整套羽流等比例跟随，且随卫星自转。
+ */
+export function makeEnceladusPlumes(radius) {
+  const r = radius || 1;
+  const group = new THREE.Group();
+  group.name = 'enceladus_plumes';
+  const uTime = { value: 0 };
+  const uPixScale = { value: 800 };
+
+  let seed = 1337;
+  const rnd = () => {
+    seed |= 0; seed = (seed + 0x6D2B79F5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // 南极“虎斑”4 条主裂缝附近的喷射源（局部南极球面方向，略偏离极点）
+  const vents = [
+    { az: 0.2, latOff: 0.14, tilt: 0.20, len: 5.6 },
+    { az: 1.65, latOff: 0.11, tilt: 0.24, len: 6.4 },
+    { az: 3.05, latOff: 0.13, tilt: 0.22, len: 5.2 },
+    { az: 4.55, latOff: 0.10, tilt: 0.26, len: 6.8 },
+    { az: 0.95, latOff: 0.05, tilt: 0.10, len: 7.4 },
+    { az: 2.45, latOff: 0.06, tilt: 0.12, len: 6.2 },
+    { az: 3.85, latOff: 0.05, tilt: 0.11, len: 6.6 },
+    { az: 5.35, latOff: 0.04, tilt: 0.09, len: 7.8 },
+  ];
+
+  const upY = new THREE.Vector3(0, 1, 0);
+
+  // ── A. 体积感水汽锥体（视角法线衰减模拟光程积分，边缘无硬轮廓） ──
+  const coneVert = `
+    varying vec2 vUv;
+    varying vec3 vNv;
+    varying vec3 vVp;
+    void main() {
+      vUv = uv;
+      vec4 mv = modelViewMatrix * vec4(position, 1.0);
+      vVp = mv.xyz;
+      vNv = normalize(normalMatrix * normal);
+      gl_Position = projectionMatrix * mv;
+    }`;
+  const coneFrag = `
+    uniform float uTime;
+    uniform float uSeed;
+    uniform float uOpacity;
+    varying vec2 vUv;
+    varying vec3 vNv;
+    varying vec3 vVp;
+    ${NOISE_GLSL}
+    void main() {
+      vec3 V = normalize(-vVp);
+      float facing = abs(dot(normalize(vNv), V));
+      // 视线穿过的锥体中心厚度最大，边缘趋近 0 —— 产生柔和体积感
+      float thick = pow(facing, 1.9);
+      float h = vUv.y;
+      // 根部最浓，向外指数膨胀变淡；根部留极小开口过渡
+      float axial = pow(max(0.0, 1.0 - h), 1.35) * smoothstep(0.0, 0.035, h + 0.01);
+      // 沿轴向快速向外流动的丝缕结构
+      float n1 = vnoise(vec3(vUv.x * 26.0 + uSeed * 7.0, h * 9.0 - uTime * 1.35, uSeed + uTime * 0.05));
+      float n2 = fbm(vec3(vUv.x * 14.0 - uTime * 0.12, h * 5.5 - uTime * 1.9, uSeed * 3.1));
+      float streak = 0.55 + 0.35 * n1 + 0.45 * n2;
+      float a = clamp(uOpacity * thick * axial * streak, 0.0, 1.0);
+      // 冰晶散射微带青蓝；靠近源头更亮白
+      vec3 col = mix(vec3(0.68, 0.86, 1.0), vec3(0.94, 0.98, 1.0), pow(1.0 - h, 2.0));
+      gl_FragColor = vec4(col * a, a);
+    }`;
+
+  vents.forEach((v, idx) => {
+    // 南极点方向为 (0, -1, 0)，latOff 为离极点的纬度偏移
+    const sr = Math.sin(v.latOff), cr = Math.cos(v.latOff);
+    const dirBase = new THREE.Vector3(Math.sin(v.az) * sr, -cr, Math.cos(v.az) * sr).normalize();
+    const origin = dirBase.clone().multiplyScalar(r * 0.97);
+    // 喷射方向：以 -Y 南极轴为主，按各裂缝张角 v.tilt 呈扇形发散（约 11°~31°）
+    const radial = new THREE.Vector3(Math.sin(v.az), 0, Math.cos(v.az));
+    const spread = v.tilt * 2.1;
+    const jetDir = upY.clone().negate().multiplyScalar(Math.cos(spread))
+      .addScaledVector(radial, Math.sin(spread)).normalize();
+
+    // 窄亮主射流锥 + 宽弥散水汽幕锥
+    for (let layer = 0; layer < 2; layer++) {
+      const len = v.len * r * (layer === 0 ? 1.0 : 0.78);
+      const rTip = len * (layer === 0 ? 0.26 : 0.42);
+      const rBase = len * (layer === 0 ? 0.022 : 0.032);
+      const geo = new THREE.CylinderGeometry(rTip, rBase, len, 36, 28, true);
+      geo.translate(0, len / 2, 0);
+      const mat = new THREE.ShaderMaterial({
+        uniforms: {
+          uTime,
+          uSeed: { value: idx * 1.37 + layer * 5.1 },
+          uOpacity: { value: layer === 0 ? 0.42 : 0.18 },
+        },
+        vertexShader: coneVert,
+        fragmentShader: coneFrag,
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        blending: THREE.AdditiveBlending,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.copy(origin);
+      mesh.quaternion.setFromUnitVectors(upY, jetDir);
+      mesh.renderOrder = 12 + layer;
+      group.add(mesh);
+    }
+  });
+
+  // ── B. GPU 驱动喷射粒子（冰晶细粒 + 硅酸盐/有机质暖色颗粒） ──
+  const N = 2800;
+  const pos = new Float32Array(N * 3);      // 静止占位，真正位置在着色器内算
+  const aOrigin = new Float32Array(N * 3);
+  const aDir = new Float32Array(N * 3);
+  const aParam = new Float32Array(N * 4);   // phase, speed, kind(0冰晶/1硅酸盐), spread
+  const south = new THREE.Vector3(0, -1, 0);
+  for (let i = 0; i < N; i++) {
+    const v = vents[i % vents.length];
+    const sr = Math.sin(v.latOff * 0.55), cr = Math.cos(v.latOff * 0.55);
+    const vo = new THREE.Vector3(Math.sin(v.az) * sr, -cr, Math.cos(v.az) * sr).normalize().multiplyScalar(r * 0.985);
+    aOrigin[i * 3] = vo.x; aOrigin[i * 3 + 1] = vo.y; aOrigin[i * 3 + 2] = vo.z;
+    // 扇形散射：以与锥体一致的喷口方向为轴，叠加半球方向偏角（4°~28°）
+    const sRad = Math.sin(v.az), cRad = Math.cos(v.az);
+    const sp = v.tilt * 2.1;
+    const base = new THREE.Vector3(sRad * Math.sin(sp), -Math.cos(sp), cRad * Math.sin(sp)).normalize();
+    const theta = rnd() * Math.PI * 2;
+    const phi = Math.pow(rnd(), 1.5) * 0.48; // 角半径 rad
+    const dir = new THREE.Vector3(
+      Math.cos(theta) * Math.sin(phi), -Math.cos(phi), Math.sin(theta) * Math.sin(phi)
+    );
+    // 把 dir 旋到以 base 为 -Y 的坐标系（简单构造正交基）
+    const t1 = new THREE.Vector3().crossVectors(base, Math.abs(base.y) < 0.9 ? upY : new THREE.Vector3(1, 0, 0)).normalize();
+    const t2 = new THREE.Vector3().crossVectors(base, t1).normalize();
+    const jet = new THREE.Vector3().addScaledVector(base, Math.cos(phi))
+      .addScaledVector(t1, Math.cos(theta) * Math.sin(phi))
+      .addScaledVector(t2, Math.sin(theta) * Math.sin(phi)).normalize();
+    aDir[i * 3] = jet.x; aDir[i * 3 + 1] = jet.y; aDir[i * 3 + 2] = jet.z;
+    const kind = (i % 5 === 0) ? 1 : 0;     // 20% 颗粒带暖色，提示硅酸盐/有机物富集
+    aParam[i * 4] = rnd();
+    aParam[i * 4 + 1] = 0.10 + rnd() * 0.13; // 生命周期速率
+    aParam[i * 4 + 2] = kind;
+    aParam[i * 4 + 3] = 0.75 + rnd() * 0.5;
+  }
+  const pgeo = new THREE.BufferGeometry();
+  pgeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  pgeo.setAttribute('aOrigin', new THREE.BufferAttribute(aOrigin, 3));
+  pgeo.setAttribute('aDir', new THREE.BufferAttribute(aDir, 3));
+  pgeo.setAttribute('aParam', new THREE.BufferAttribute(aParam, 4));
+  pgeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, -3 * r, 0), 10 * r);
+
+  const pmat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime,
+      uR: { value: r },
+      uPixScale,
+      uMaxDist: { value: 7.4 * r },
+    },
+    vertexShader: `
+      attribute vec3 aOrigin;
+      attribute vec3 aDir;
+      attribute vec4 aParam;
+      uniform float uTime;
+      uniform float uR;
+      uniform float uPixScale;
+      uniform float uMaxDist;
+      varying float vAlpha;
+      varying float vKind;
+      void main() {
+        float life = fract(uTime * aParam.y + aParam.x);
+        // 真空膨胀羽：初速高、向外渐减速并扩散（羽流在稀薄太空碰撞动量交换近似）
+        float travel = uMaxDist * aParam.w * (1.0 - exp(-2.4 * life)) / (1.0 - exp(-2.4));
+        vec3 p = aOrigin + aDir * travel;
+        // 横向热弥散（越大越远越散）
+        float spread = travel * travel / max(uR, 1e-5) * 0.018;
+        p.x += sin(aParam.x * 93.1) * spread;
+        p.z += cos(aParam.x * 57.7) * spread;
+        p.y += sin(aParam.x * 31.3) * spread * 0.5;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        vKind = aParam.z;
+        // 世界空间粒子大小：冰晶尘团较大较虚，硅酸盐颗粒小而亮
+        float wSize = uR * (vKind > 0.5 ? 0.011 : 0.022) * (1.25 - 0.65 * life);
+        gl_PointSize = clamp(wSize * uPixScale / max(-mv.z, 1e-5), 1.0, 26.0);
+        vAlpha = smoothstep(0.0, 0.06, life) * pow(1.0 - life, 1.4) * (vKind > 0.5 ? 0.95 : 0.48);
+      }`,
+    fragmentShader: `
+      varying float vAlpha;
+      varying float vKind;
+      void main() {
+        float d = length(gl_PointCoord - 0.5);
+        if (d > 0.5) discard;
+        float soft = smoothstep(0.5, 0.04, d);
+        vec3 col = vKind > 0.5 ? vec3(1.0, 0.84, 0.62) : vec3(0.85, 0.95, 1.0);
+        gl_FragColor = vec4(col, soft * vAlpha);
+      }`,
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const pts = new THREE.Points(pgeo, pmat);
+  pts.frustumCulled = false;
+  pts.renderOrder = 15;
+  group.add(pts);
+
+  // 更新屏幕投影系数（决定粒子像素大小），由 scene 每帧调用
+  group.userData.uTime = uTime;
+  group.userData.update = (t, renderer, camera) => {
+    uTime.value = t;
+    if (renderer && camera) {
+      const h = renderer.domElement.clientHeight || 900;
+      uPixScale.value = h / (2 * Math.tan((camera.fov * Math.PI / 180) / 2));
+    }
+  };
+  return group;
+}
