@@ -3357,14 +3357,30 @@ class App {
         }
         continue;
       }
+      // ⭐ 2026-12-25 用户反馈：选中并聚焦到某台探测器后停止展示自转，
+      //    否则「关键设备/部件」标注的目标会一直转、指向乱掉。
+      //    用每台探测器各自的累积角度代替全局时间 t：聚焦时不再累加 ⇒ 姿态冻结，
+      //    取消聚焦后从当前角度平滑续转，不会突然跳回全局相位。
+      const frozen = !!(s.data && (
+        this.followId === s.data.id
+        || (this.selected && this.selected.kind === 'spacecraft' && this.selected.id === s.data.id)
+      ));
       if (s.hasModel) {
         // 非空间站真实模型：绕居中枢轴缓慢展示旋转 + 极轻俯仰（0.09 rad/s ≈ 70秒一圈），
         // 太阳翼不会反复侧棱对镜头，也不再快速翻跟头。
-        s.body.rotation.y = t * 0.09;
-        s.body.rotation.x = Math.sin(t * 0.21) * 0.07;
+        if (!frozen) {
+          s._spinY = (s._spinY || 0) + dt * 0.09;
+          s._spinClock = (s._spinClock || 0) + dt;
+        }
+        s.body.rotation.y = s._spinY || 0;
+        s.body.rotation.x = Math.sin((s._spinClock || 0) * 0.21) * 0.07;
       } else {
-        s.body.rotation.y = t * 0.9;
-        s.body.rotation.x = t * 0.5;
+        if (!frozen) {
+          s._spinY = (s._spinY || 0) + dt * 0.9;
+          s._spinX = (s._spinX || 0) + dt * 0.5;
+        }
+        s.body.rotation.y = s._spinY || 0;
+        s.body.rotation.x = s._spinX || 0;
       }
       if (s.halo) {
         const pulse = 0.75 + Math.sin(t * 2.2 + s.group.position.x * 0.01) * 0.25;
