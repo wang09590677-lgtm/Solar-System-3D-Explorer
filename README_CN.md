@@ -143,6 +143,7 @@ docs/screenshots/           README 截图
 - **发射过场后台停画**：原发射过场 iframe 在 `pause()` 后只要尾焰参数非零就仍在隐藏状态下每帧渲染火箭场景，把驾驶帧率拖到 1.6–5 fps。现给过场页 `window.__cutscene` 增加 `suspend()/wake()` 彻底停掉 rAF 渲染；若在过场未就绪时被跳过则卸载 iframe 的 `src`，下次驾驶再重新加载。配合 LOD 改造后，无头 GPU Chrome（1440×900，Radeon 780M）实测全景帧率由 **3.5–4.4 fps**（约 1,600 draw calls / 500 万三角面）提升到 **60 fps**（约 278 draw calls / 27.5 万三角面），驾驶稳定期帧率由 **1.6–5 fps** 提升到 **约 60 fps**。
 - **3D 标签纹理刷新**：本工程 vendored Three.js r160 环境下，只重绘原 canvas 并设 `texture.needsUpdate = true` 不会重新上传 GPU；`relabelSprite` 改为重绘后新建 `THREE.CanvasTexture` 并释放旧纹理，确保中英文切换后 3D 标签立即更新。
 - **双面渲染防看穿**：`scene.js`、空间站与神龙X 材质统一使用 `DoubleSide` 渲染（天宫与神龙X GLB 内也写入 `doubleSided: true`），从机腹、背面或喷管后方看都不会看穿到模型空心内部。
+- **云风场实现要点**：`src/dynamics.js` 中的 `CLOUD_FLOW_GLSL` 提供 `earthCloudUV`/`marsCloudUV`/`sampleEarthCloud`/`sampleMarsCloud`，被云壳、地表云影注入（`applyEarthCloudShadows`，链式接入 `onBeforeCompile` 与 `customProgramCacheKey`）与夜灯遮挡共用。注意地球 GLB 本体顶点 UV（北极 v=0、`u=atan2(x,z)/2π`）与 `THREE.SphereGeometry` UV（北极 v=1、经度差 0.25 圈）不同，地表采样云图需用 `sUv = (glbUv.x + 0.25, 1 - glbUv.y)` 换算。金星超级自转通过偏移云层贴图 `map.offset.x` 实现（正值使图案向 `-u` 即逆向自转方向移动）。风时钟按 `dt × (timeScale<=0 ? 0 : 1 + min(80, (timeScale-1)/2400))` 累积。
 - **程序化探测器建模**：`tools/pbr_glb.py` 是一个基于 numpy+PIL 的小型 PBR 网格/GLB 写出库（光伏电池、褶皱 MLI、百叶散热窗、天线碟、烧蚀大底、月壤/火壤展台、回转体、国旗贴花）；`tools/build_probe_glbs.py` 用它组装 NASA Eyes 没有模型的 7 台探测器（贝皮科伦坡、太阳轨道器、月船 3 号、嫦娥五号、嫦娥四号、天问一号、织女星 1 号）。
 
 ## 📜 素材与版权说明
