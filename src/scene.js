@@ -2002,7 +2002,8 @@ export class SolarSystemScene {
     ]).then(([normalMap, roughnessMap, cloudMap, nightMap]) => ({
       normalMap, roughnessMap, cloudMap, nightMap,
     }));
-    const marsCloudTexPromise = loadDirectTexture('textures/mars_wisps_4k.jpg', { srgb: false, anisotropy: maxAniso });
+    // 参考《火星云1k.jpg》提取的配套火山云/局部云团遮罩（云壳 SphereGeometry UV 约定，已由 tools/make_mars_ref_clouds.py 对齐）
+    const marsCloudTexPromise = loadDirectTexture('textures/mars_cloud_shell_2k.png', { srgb: false, anisotropy: maxAniso });
     this._marsCloudTexPromise = marsCloudTexPromise;
     // 并行预取，避免 7 个 GLB 串行 await 把首屏拖到十几秒
     const glbLoading = new Map();
@@ -2303,12 +2304,12 @@ export class SolarSystemScene {
       this.dynamics.layers.push({ kind: 'jupiterCode', mesh: jup.rimMesh });
     }
 
-    // 火星：轨道上看火星的云是淡淡的薄纱、拉丝状冰晶与极区边缘银白条带。
-    // 单独一层低不透明度（~0.30 峰值）薄云壳，挂在 mars.mesh 下随火星自转。
+    // 火星：参考用户提供的配套云分布图，云集中在火山峰顶与局部云团、极冠南缘薄雾，整体稀疏通透。
+    // 单独一层低不透明度冰云壳，挂在 mars.mesh 下随火星自转；云在原地流动形变而不漂离火山。
     if (p.id === 'mars' && this._marsCloudTexPromise) {
       this._marsCloudTexPromise.then((mtex) => {
         if (!mtex || !planetMesh) return;
-        const mc = makeMarsIceClouds(1.009, mtex);
+        const mc = makeMarsIceClouds(1.012, mtex);
         planetMesh.add(mc.mesh);
         this.dynamics.layers.push({ kind: 'marsClouds', mat: mc.mat, mesh: mc.mesh, bodyId: 'mars' });
       });

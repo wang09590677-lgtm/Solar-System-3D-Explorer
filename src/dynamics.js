@@ -1052,31 +1052,33 @@ float sampleEarthCloud(sampler2D tex, vec2 uv, float t) {
 }
 
 vec2 marsCloudUV(vec2 uv, float t) {
+  // 火星上的亮云主要是火山地形云（奥林帕斯山、塔尔西斯三火山、埃律西昂山等峰顶云雾）
+  // 与中纬局地云团：它们每天在同一地形上空反复生成、平流消散，不会像地球急流云那样绕行星长距离漂移。
+  // 因此采用「有界往复平流 + 云系剪切形变」：10 秒尺度可见云团持续伸展流动，长时间也不会漂离火山位置。
   float latDeg = (uv.y - 0.5) * 180.0;
-  float alat = abs(latDeg);
   float latR = latDeg * 0.01745329252;
-  // 火星中纬西风锋面云系向东移动，赤道弱西向；两极冰云/极冠雾领牢牢留在极区
-  float jet = exp(-pow((alat - 44.0) / 16.0, 2.0));
-  float trop = exp(-pow(alat / 22.0, 2.0));
-  float polarMask = smoothstep(68.0, 84.0, alat);
-  float eastRate = (0.0031 * jet - 0.0009 * trop) * (1.0 - polarMask) + 0.00012 * polarMask;
-  float uOff = -eastRate * t;
+  float alat = abs(latDeg);
+  float polarMask = smoothstep(66.0, 84.0, alat);
 
-  float w1 = sin(6.2831853 * (uv.x * 4.0 + t * 0.0034) + latR * 3.0);
-  float w2 = cos(6.2831853 * (uv.x * 7.0 - t * 0.0046) - latR * 6.0);
-  float du = (0.0034 * w1 + 0.0016 * w2) * (1.0 - polarMask * 0.7);
-  float dv = 0.0022 * sin(6.2831853 * (uv.x * 3.0 + t * 0.0024) + 1.3) * cos(latR) * (1.0 - polarMask);
-  return vec2(uv.x + uOff + du, uv.y + dv);
+  // 主往复平流（周期约 75 秒，10 秒窗口内表现为单向吹拂）+ 较快的小尺度微波
+  float flowMain = sin(t * 0.084 + latR * 2.0) * 0.0052;
+  float flowFast = sin(t * 0.62 + uv.y * 23.0) * 0.0012;
+
+  // 云系内部剪切、卷动形变（不同纬度与经度相位错开，云团被拉伸成絮状而非刚性平移）
+  float w1 = sin(6.2831853 * uv.x * 3.0 + t * 0.13 + latR * 4.0);
+  float w2 = cos(6.2831853 * (uv.x * 7.0 - uv.y * 2.0) - t * 0.19 + latR * 6.0);
+  float du = (flowMain + flowFast + 0.0030 * w1 + 0.0013 * w2) * (1.0 - polarMask * 0.55);
+  float dv = (0.0022 * sin(6.2831853 * uv.x * 2.0 + t * 0.10 + 1.3) + 0.0009 * w2) * (1.0 - polarMask * 0.7);
+  return vec2(uv.x + du, uv.y + dv);
 }
 
 float sampleMarsCloud(sampler2D tex, vec2 uv, float t) {
   vec2 cuv = marsCloudUV(uv, t);
   float base = texture2D(tex, cuv).r;
-  // 原丝缕图 alpha 偏淡（中位数仅 0.008），做柔和对比度拉伸让冰云丝缕在橙红地表上清晰可读，
-  // 无云间隙仍保持高透明、不糊地表
-  base = pow(max(base, 0.0), 0.78) * 1.5;
-  float evo = 1.0 + 0.12 * sin(6.2831853 * (uv.x * 5.0 + t * 0.0031) + uv.y * 21.0);
-  return clamp(base * evo, 0.0, 1.0);
+  // 地形云缓慢生消呼吸：峰顶云雾浓淡起伏，无云间隙保持透明
+  float evo = 0.88 + 0.12 * sin(6.2831853 * (uv.x * 4.0 + uv.y * 2.0) + t * 0.23)
+                   + 0.06 * sin(6.2831853 * uv.x * 11.0 - t * 0.41);
+  return clamp(base * evo * 1.45, 0.0, 1.0);
 }
 `;
 
@@ -1253,10 +1255,10 @@ export function makeEarthNightMapLights(radius, nightMap, cloudMap) {
 }
 
 /**
- * 火星冰晶薄纱云：淡淡的银白薄纱、拉丝状水汽冰云，以及极区附近的薄云带。
+ * 火星冰云壳：参考配套云分布图（tools/make_mars_ref_clouds.py 生成遮罩），
+ * 云只出现在火山峰顶云雾、局部云团与极冠南缘薄雾处，整体稀疏通透不遮挡地表。
  *
- * 云丝按真实火星环流相对地表运动：中纬西风锋面云系东移、赤道弱西移，
- * 两极冰云/极冠雾领锚定在极区不跑位，并叠加有界波涡形变；随时间暂停/加速。
+ * 运动方式：火山地形云就地往复平流 + 剪切翻滚形变 + 缓慢生消呼吸，随时间暂停/加速。
  */
 export function makeMarsIceClouds(radius, cloudMap) {
   const geo = new THREE.SphereGeometry(radius, 96, 64);
@@ -1266,7 +1268,7 @@ export function makeMarsIceClouds(radius, cloudMap) {
     uniforms: {
       uCloudMap: { value: cloudMap || null },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-      uOpacity: { value: 0.98 },
+      uOpacity: { value: 0.52 },
       uWindTime: { value: 0 },
     },
     vertexShader: `
@@ -1289,9 +1291,9 @@ export function makeMarsIceClouds(radius, cloudMap) {
         if (a < 0.004) discard;
         float ndl = dot(normalize(vWorldN), normalize(uSunDir));
         float day = smoothstep(-0.14, 0.24, ndl);
-        // 水汽冰晶瑞利散射偏冷银蓝白，正面受光最亮、晨昏线处柔和变淡
-        float shade = 0.52 + 0.68 * max(ndl, 0.0);
-        vec3 col = vec3(0.93, 0.97, 1.05) * shade * mix(0.006, 1.0, day);
+        // 火星稀薄冰晶云在自然阳光下的柔和乳白（略暖），避免过曝成发光白斑
+        float shade = 0.48 + 0.54 * max(ndl, 0.0);
+        vec3 col = vec3(0.99, 0.975, 0.95) * shade * mix(0.006, 1.0, day);
         gl_FragColor = vec4(col, a);
       }`,
   });
