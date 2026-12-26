@@ -982,6 +982,104 @@ export function applySoftTerminator(material, penumbra = 0.22, scatter = 0.10, s
  * 光照：用世界空间法线与 uSunDir（指向太阳的世界方向）计算受光，
  * 背光半球的云自然变暗，晨昏线附近有暖色霞光，不会在黑夜面发白光。
  */
+/**
+ * 大气环流风场（云壳 / 地表云影 / 夜灯遮挡共用同一组 GLSL 函数，保证云走到哪影子跟到哪）。
+ *
+ * 坐标约定：传入 `uv` 一律为「球面云图 UV」——北极 v=1、赤道 v=0.5，与 uCloudMap（flipY=true）一致。
+ * 地球 GLB 本体顶点属性 uv 是北极 v=0，且经度零点相差 0.25，本体采样前必须先做
+ *   `sUv = vec2(glbUv.x + 0.25, 1.0 - glbUv.y)` 换算（已由顶点数据实测核对）。
+ *
+ * 位移方向约定：`u' = u - eastShift`。纹理特征固定 U_tex 出现在 u = U_tex + eastShift，
+ * 而地球自转（绕 +Y 正转）把表面带往 atan2(x,z) 增大 = u 增大的方向（东向），
+ * 所以 **eastShift > 0 代表相对地表向东移动**，eastShift < 0 代表向西移动。
+ *
+ * `t` 为 CPU 侧累积的风时钟（秒），时间暂停（timeScale=0）时 t 停走，云也随之静止。
+ */
+const CLOUD_FLOW_GLSL = /* glsl */`
+uniform float uWindTime;
+
+vec2 earthCloudUV(vec2 uv, float t) {
+  float latDeg = (uv.y - 0.5) * 180.0;
+  float alat = abs(latDeg);
+  float latR = latDeg * 0.01745329252;
+
+  // ① 三圈环流纬向风廓线（eastRate > 0 为东向风速，UV/s）：
+  //    中纬西风急流（峰在 ±46°）最强东向；赤道信风带偏西向；极地东风带弱偏西。
+  float jet = exp(-pow((alat - 46.0) / 14.0, 2.0));
+  float trade = exp(-pow(alat / 20.0, 2.0));
+  float polar = exp(-pow((alat - 80.0) / 12.0, 2.0));
+  float eastRate = 0.0028 * jet - 0.0012 * trade - 0.00045 * polar;
+  // 整体平均净东移底速（叠加在风廓线上，避免整幅图长期单向单调平移）
+  float uBase = -(eastRate + 0.00055) * t;
+
+  // ② 罗斯贝波蛇形波动（急流南北摆动，有界正弦位移不发散）
+  float jetAmp = 0.30 + 0.70 * jet;
+  float ph1 = 6.2831853 * (uv.x * 3.0 + t * 0.0023);
+  float ph2 = 6.2831853 * (uv.x * 5.0 - t * 0.0031) + sin(latR * 4.0);
+  float duWave = (0.0036 * sin(ph1) + 0.0022 * sin(ph2)) * jetAmp;
+  float dvWave = (0.0042 * cos(ph1 + 0.9) + 0.0026 * cos(ph2 + 1.4)) * jetAmp * cos(latR);
+
+  vec2 p = vec2(uv.x + uBase + duWave, uv.y + dvWave);
+
+  // ③ 沿急流东移的移动气旋/反气旋涡旋（北半球逆时针、南半球顺时针，角向相反）
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float dir = (i == 1) ? -1.0 : 1.0;           // 北-南-北 交替南北半球
+    float cLat = (42.0 + 6.0 * sin(t * 0.011 + fi * 2.1)) * dir;
+    float cLon = fract(fi * 0.333 + t * 0.0021 * (1.0 + 0.18 * fi));
+    vec2 c = vec2(cLon, 0.5 + cLat / 180.0);
+    float strength = (0.95 - 0.18 * fi) * dir * (0.85 + 0.3 * sin(t * 0.02 + fi));
+    vec2 d = p - c;
+    d.x = fract(d.x + 0.5) - 0.5;
+    float cosLat = max(cos(cLat * 0.01745329), 0.25);
+    float rr = length(vec2(d.x * cosLat, d.y));
+    float rad = 0.042 + 0.006 * fi;
+    float a = strength * exp(-rr * rr / (rad * rad));
+    float s = sin(a), co = cos(a);
+    vec2 rxy = vec2(d.x * co - d.y * s, d.x * s + d.y * co);
+    p += (rxy - d);
+  }
+  return p;
+}
+
+float sampleEarthCloud(sampler2D tex, vec2 uv, float t) {
+  vec2 cuv = earthCloudUV(uv, t);
+  float base = texture2D(tex, cuv).r;
+  // 对流生消：随云缓慢移动的大尺度厚薄起伏（±14%），让云团有轻微生消演化
+  float latR = uv.y * 3.14159265;
+  float evo = 1.0 + 0.14 * sin(6.2831853 * (uv.x * 6.0 - t * 0.0043) + sin(latR * 9.0)) * sin(latR * 3.0);
+  return clamp(base * evo, 0.0, 1.0);
+}
+
+vec2 marsCloudUV(vec2 uv, float t) {
+  float latDeg = (uv.y - 0.5) * 180.0;
+  float alat = abs(latDeg);
+  float latR = latDeg * 0.01745329252;
+  // 火星中纬西风锋面云系向东移动，赤道弱西向；两极冰云/极冠雾领牢牢留在极区
+  float jet = exp(-pow((alat - 44.0) / 16.0, 2.0));
+  float trop = exp(-pow(alat / 22.0, 2.0));
+  float polarMask = smoothstep(68.0, 84.0, alat);
+  float eastRate = (0.0031 * jet - 0.0009 * trop) * (1.0 - polarMask) + 0.00012 * polarMask;
+  float uOff = -eastRate * t;
+
+  float w1 = sin(6.2831853 * (uv.x * 4.0 + t * 0.0034) + latR * 3.0);
+  float w2 = cos(6.2831853 * (uv.x * 7.0 - t * 0.0046) - latR * 6.0);
+  float du = (0.0034 * w1 + 0.0016 * w2) * (1.0 - polarMask * 0.7);
+  float dv = 0.0022 * sin(6.2831853 * (uv.x * 3.0 + t * 0.0024) + 1.3) * cos(latR) * (1.0 - polarMask);
+  return vec2(uv.x + uOff + du, uv.y + dv);
+}
+
+float sampleMarsCloud(sampler2D tex, vec2 uv, float t) {
+  vec2 cuv = marsCloudUV(uv, t);
+  float base = texture2D(tex, cuv).r;
+  // 原丝缕图 alpha 偏淡（中位数仅 0.008），做柔和对比度拉伸让冰云丝缕在橙红地表上清晰可读，
+  // 无云间隙仍保持高透明、不糊地表
+  base = pow(max(base, 0.0), 0.78) * 1.5;
+  float evo = 1.0 + 0.12 * sin(6.2831853 * (uv.x * 5.0 + t * 0.0031) + uv.y * 21.0);
+  return clamp(base * evo, 0.0, 1.0);
+}
+`;
+
 export function makeEarthCloudShell(radius, cloudMap) {
   const geo = new THREE.SphereGeometry(radius, 96, 64);
   const mat = new THREE.ShaderMaterial({
@@ -992,6 +1090,7 @@ export function makeEarthCloudShell(radius, cloudMap) {
       uOpacity: { value: 0.96 },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
       uColor: { value: new THREE.Color(0xffffff) },
+      uWindTime: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1008,8 +1107,9 @@ export function makeEarthCloudShell(radius, cloudMap) {
       uniform vec3 uColor;
       varying vec2 vUv;
       varying vec3 vWorldN;
+      ${CLOUD_FLOW_GLSL}
       void main() {
-        float c = texture2D(uCloudMap, vUv).r;
+        float c = sampleEarthCloud(uCloudMap, vUv, uWindTime);
         float a = smoothstep(0.04, 0.80, c) * uOpacity;
         if (a < 0.004) discard;
         vec3 N = normalize(vWorldN);
@@ -1028,6 +1128,64 @@ export function makeEarthCloudShell(radius, cloudMap) {
   const mesh = new THREE.Mesh(geo, mat);
   mesh.renderOrder = 3;
   return { mesh, mat };
+}
+
+/**
+ * 地球表面材质注入「移动云影」：采样与云壳完全相同的 sampleEarthCloud 风场，
+ * 白云下方及略微背光偏移处投下柔和暗影（太阳侧偏移模拟云在约 6 km 高度的投影）。
+ * 必须在 applySoftTerminator 之后调用（链式包裹 onBeforeCompile 与缓存 key）。
+ */
+export function applyEarthCloudShadows(material, cloudMap, sunPosUniform) {
+  if (!material || !material.isMeshStandardMaterial || !cloudMap) return null;
+  if (material.userData._earthCloudShadow) return material.userData._earthCloudShadow;
+  const uWindTime = { value: 0 };
+  const uCloudMap = { value: cloudMap };
+  const uSunW = sunPosUniform || { value: new THREE.Vector3(0, 0, 0) };
+  const prev = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    if (prev) prev(shader, renderer);
+    shader.uniforms.uWindTime = uWindTime;
+    shader.uniforms.uCloudMapShadow = uCloudMap;
+    shader.uniforms.uCloudSunW = uSunW;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec2 vCloudGlbUv;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\n  vCloudGlbUv = uv;');
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         varying vec2 vCloudGlbUv;
+         uniform sampler2D uCloudMapShadow;
+         uniform vec3 uCloudSunW;
+         ${CLOUD_FLOW_GLSL}`
+      )
+      .replace(
+        'vec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;',
+        `{
+          // GLB uv 转球面云图 UV：u_sph = u_glb + 0.25，v_sph = 1 - v_glb
+          vec2 _sUv = vec2(vCloudGlbUv.x + 0.25, 1.0 - vCloudGlbUv.y);
+          vec3 _sunViewC = (viewMatrix * vec4(uCloudSunW, 1.0)).xyz;
+          vec3 _LwC = normalize(_sunViewC - geometryPosition);
+          float _ndlC = dot(geometryNormal, _LwC);
+          if (_ndlC > 0.0) {
+            float _cm = sampleEarthCloud(uCloudMapShadow, _sUv, uWindTime);
+            float _shadow = smoothstep(0.08, 0.85, _cm) * 0.42 * smoothstep(0.0, 0.22, _ndlC);
+            reflectedLight.directDiffuse *= (1.0 - _shadow);
+            reflectedLight.directSpecular *= (1.0 - _shadow * 0.85);
+          }
+        }
+        vec3 totalDiffuse = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse;`
+      );
+  };
+  const prevKey = material.customProgramCacheKey;
+  material.customProgramCacheKey = () => {
+    const base = prevKey ? String(prevKey.call(material)) : '';
+    return base + '|earthCloudShadow';
+  };
+  material.needsUpdate = true;
+  const out = { uWindTime, uCloudMap };
+  material.userData._earthCloudShadow = out;
+  return out;
 }
 
 /**
@@ -1050,6 +1208,7 @@ export function makeEarthNightMapLights(radius, nightMap, cloudMap) {
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
       uOpacity: { value: 1.0 },
       uGain: { value: 4.2 },
+      uWindTime: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1067,6 +1226,7 @@ export function makeEarthNightMapLights(radius, nightMap, cloudMap) {
       uniform float uGain;
       varying vec2 vUv;
       varying vec3 vWorldDir;
+      ${CLOUD_FLOW_GLSL}
       void main() {
         // 注意 GLSL smoothstep(edge0, edge1) 规范要求 edge0 < edge1，反向传参属未定义行为
         float ndl = dot(normalize(vWorldDir), normalize(uSunDir));
@@ -1081,7 +1241,8 @@ export function makeEarthNightMapLights(radius, nightMap, cloudMap) {
         if (s < 0.006) discard;
         float peak = max(max(tex.r, tex.g), 1e-4);
         vec3 col = mix(vec3(1.0, 0.72, 0.40), tex / peak, 0.18) * s;
-        float cloudOcc = 1.0 - texture2D(uCloudMap, vUv).r * 0.35;
+        // 云遮挡与云壳共用同一风场：云飘到哪，灯光遮挡跟到哪
+        float cloudOcc = 1.0 - sampleEarthCloud(uCloudMap, vUv, uWindTime) * 0.48;
         col *= night * cloudOcc * uOpacity;
         gl_FragColor = vec4(col, 1.0);
       }`,
@@ -1094,8 +1255,8 @@ export function makeEarthNightMapLights(radius, nightMap, cloudMap) {
 /**
  * 火星冰晶薄纱云：淡淡的银白薄纱、拉丝状水汽冰云，以及极区附近的薄云带。
  *
- * 结合真实火星云图 alpha 与沿纬向拉长的细丝噪声（vLocalDir 是火星局部方向，
- * 挂在 mars.mesh 下会随火星自转）。整体不透明度很低，绝不糊住地表。
+ * 云丝按真实火星环流相对地表运动：中纬西风锋面云系东移、赤道弱西移，
+ * 两极冰云/极冠雾领锚定在极区不跑位，并叠加有界波涡形变；随时间暂停/加速。
  */
 export function makeMarsIceClouds(radius, cloudMap) {
   const geo = new THREE.SphereGeometry(radius, 96, 64);
@@ -1106,7 +1267,7 @@ export function makeMarsIceClouds(radius, cloudMap) {
       uCloudMap: { value: cloudMap || null },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
       uOpacity: { value: 0.98 },
-      uTime: { value: 0 },
+      uWindTime: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
@@ -1120,12 +1281,11 @@ export function makeMarsIceClouds(radius, cloudMap) {
       uniform sampler2D uCloudMap;
       uniform vec3 uSunDir;
       uniform float uOpacity;
-      uniform float uTime;
       varying vec2 vUv;
       varying vec3 vWorldN;
+      ${CLOUD_FLOW_GLSL}
       void main() {
-        // 预烘焙 4K 冰晶云 alpha：湍流等值线丝缕 + 山脊晨云 + 极冠雾领（一次纹理采样，零高频数值噪声开销）
-        float a = texture2D(uCloudMap, vUv + vec2(uTime * 0.00035, 0.0)).r * uOpacity;
+        float a = sampleMarsCloud(uCloudMap, vUv, uWindTime) * uOpacity;
         if (a < 0.004) discard;
         float ndl = dot(normalize(vWorldN), normalize(uSunDir));
         float day = smoothstep(-0.14, 0.24, ndl);

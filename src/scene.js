@@ -33,6 +33,7 @@ import {
   makeNightLights, makePolarVortex, makeAsteroidTwinkle,
   makeAtmosphereLayer, applySoftTerminator,
   makeEarthCloudShell, makeEarthNightMapLights, makeMarsIceClouds, applyNightSideGate,
+  applyEarthCloudShadows,
   makeEnceladusPlumes,
 } from './dynamics.js';
 import { makeSpacecraftModel } from './spacecraft-models.js';
@@ -2082,6 +2083,12 @@ export class SolarSystemScene {
       //    第四个参数 = 太阳世界坐标（太阳系几何中心即原点），
       //    散射项用它算 L 方向，与 pointLights[] 数组顺序解耦。
       applySoftTerminator(mat, 0.26, p.id === 'earth' ? 0.06 : 0.12, this.sunLight.position);
+      // ⭐ 地球：地表移动云影（与云壳共用同一风场函数，云飘到哪地面暗影跟到哪）
+      if (p.id === 'earth' && this._earthTexPack && this._earthTexPack.cloudMap) {
+        this._earthCloudShadow = applyEarthCloudShadows(
+          mat, this._earthTexPack.cloudMap, { value: this.sunLight.position }
+        );
+      }
       // ⭐ 木星：换成代码版三层结构（主云层 + 1.004 薄雾 + 1.018 菲涅尔辉光），
       //    13 条纬度带差速刚体滑动 + 大红斑差速涡旋。
       //    直接改材质、不换网格 —— 换网格会漏掉 pickables 里的引用。
@@ -2327,12 +2334,17 @@ export class SolarSystemScene {
     const dyn = this.dynamics;
     if (!dyn || !dyn.layers || !dyn.layers.length) return;
 
+    const windT = this._cloudWindTime || 0;
     for (const L of dyn.layers) {
       if (L.uTime) L.uTime.value = t;
       if (L.mat && L.mat.uniforms && L.mat.uniforms.uTime) {
         L.mat.uniforms.uTime.value = t;
       }
+      if (L.mat && L.mat.uniforms && L.mat.uniforms.uWindTime) {
+        L.mat.uniforms.uWindTime.value = windT;
+      }
     }
+    if (this._earthCloudShadow) this._earthCloudShadow.uWindTime.value = windT;
 
     // 云层受光：着色器用 modelMatrix 自己做世界↔局部换算，
     // 所以这里不需要再喂 uCloudCenter / uCloudRadius。
@@ -5102,6 +5114,22 @@ export class SolarSystemScene {
     }
     // 日面沸腾 / 日珥 / 太阳风
     if (this.sunMesh) this._updateSunActivity(nowS, this.sunMesh.scale.x, dt);
+
+    // ── 大气风时钟推进（驱动地球/火星云层相对地表的环流、云影与夜灯云遮挡）──
+    //    默认「实时」(timeScale=1) 给一档可清晰感知的演示风速（相当于延时摄影），
+    //    时间倍速加大时风速同步加快，时间暂停（timeScale=0）时风时钟停走、云也静止。
+    const tsCloud = this.timeScale || 0;
+    const windFactor = tsCloud <= 0 ? 0 : (1 + Math.min(80, (tsCloud - 1) / 2400));
+    this._cloudWindTime = (this._cloudWindTime || 0) + dt * windFactor;
+
+    // 金星大气超级自转：真实金星云顶硫酸云约 4 个地球日绕行星一圈（地表自转要 243 天）。
+    // 直接偏移金星云层贴图 offset.x（正值使图案向 -u 移动，与金星逆向自转方向一致），
+    // 地表被厚云完全遮蔽，无需改动本体网格自转。
+    const venusB = this.bodies.get('venus');
+    if (venusB && venusB.mesh && venusB.mesh.material && venusB.mesh.material.map && windFactor > 0) {
+      const vmap = venusB.mesh.material.map;
+      vmap.offset.x = (vmap.offset.x + dt * windFactor * 0.0036) % 1;
+    }
 
     // 行星动态层（云层 / 雾带 / 夜灯 / 极涡 / 云带流动）
     this._updatePlanetDynamics(nowS);
