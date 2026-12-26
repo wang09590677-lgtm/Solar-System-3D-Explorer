@@ -1,0 +1,130 @@
+{
+ "width": 1440,
+ "height": 900,
+ "initWaitMs": 11000,
+ "gpu": true,
+ "initExpr": "\nwindow.__wait = (ms) => new Promise(r => setTimeout(r, ms));\nwindow.__until = async (fn, ms = 60000) => { const t0 = performance.now(); while (!fn()) { if (performance.now() - t0 > ms) return false; await __wait(80); } return true; };\nwindow.__wn = (name) => { const o = __app.scene.scene.getObjectByName(name); return o ? o.getWorldPosition(new __THREE.Vector3()) : null; };\nwindow.__lookAt = (eye, tgt) => { const st = __app.stationCtl; if (st) st._camTween = null; const cam = __app.scene.camera, ctl = __app.controls; ctl.target.copy(tgt); cam.position.copy(eye); cam.lookAt(tgt); ctl.update(); };\ntrue;\n",
+ "steps": [
+  {
+   "name": "01_nav_zh",
+   "expr": "(async()=>{ document.querySelector('.nav-item[data-nav=\"station\"]').click(); await __wait(250); const nav = Array.from(document.querySelectorAll('.nav-item')).map(b=>b.innerText.replace(/\\s+/g,' ').trim()); const btn = document.querySelector('.nav-item[data-nav=\"station\"]'); const r = btn.getBoundingClientRect(); return { nav, stationRect:[Math.round(r.left),Math.round(r.right)], labelFull: btn.querySelector('.ni-label').textContent }; })()",
+   "shot": true
+  },
+  {
+   "name": "02_probe_list",
+   "expr": "(async()=>{ document.querySelector('.nav-item[data-nav=\"probe\"]').click(); await __wait(250); const rows = Array.from(document.querySelectorAll('#body-list-probe .item-row')); return { probeCount: rows.length, hasTG: rows.some(r=>r.dataset.id==='tiangong'), hasISS: rows.some(r=>r.dataset.id==='iss'), sample: rows.slice(0,4).map(r=>r.dataset.id) }; })()",
+   "shot": true
+  },
+  {
+   "name": "03_tg_overview",
+   "expr": "(async()=>{ document.querySelector('.nav-item[data-nav=\"station\"]').click(); await __wait(150); document.querySelector('.sv-item[data-sv=\"tiangong\"] .sv-go').click(); await __until(()=>__app.scene._glbReady && __app.scene._glbReady.tiangong, 60000); await __wait(2600); return { ready: true, follow: __app.scene.followId || (__app.selected && __app.selected.id) }; })()",
+   "shot": true,
+   "timeoutMs": 90000
+  },
+  {
+   "name": "04_tg_ctl",
+   "expr": "(async()=>{ if(!__app.stationCtl || !__app.stationCtl.active) __app.enterStationControl('tiangong'); await __wait(2800); return __app.stationCtl.getState(); })()",
+   "shot": true
+  },
+  {
+   "name": "05_tg_close",
+   "expr": "(async()=>{ const cam=__app.scene.camera, ctl=__app.controls; __app.stationCtl._camTween=null; cam.position.lerp(ctl.target, 0.46); ctl.update(); await __wait(900); return +cam.position.distanceTo(ctl.target).toFixed(2); })()",
+   "shot": true
+  },
+  {
+   "name": "06_tg_wing",
+   "expr": "(async()=>{ const w = __wn('WENTIAN_ARRAY_AFT'); __lookAt(w.clone().add(new __THREE.Vector3(-11, 12, 9)), w); await __wait(900); return w.toArray().map(v=>+v.toFixed(1)); })()",
+   "shot": true
+  },
+  {
+   "name": "07_tg_hga_detail",
+   "expr": "(async()=>{ const h = __wn('TIANHE_HGA'); __lookAt(h.clone().add(new __THREE.Vector3(5.5, 5.0, 7.5)), h.clone().add(new __THREE.Vector3(0,-1.4,-1.5))); await __wait(900); return h.toArray().map(v=>+v.toFixed(1)); })()",
+   "shot": true
+  },
+  {
+   "name": "08_tg_underside",
+   "expr": "(async()=>{ const c = __wn('TIANHE_NODE'); __lookAt(c.clone().add(new __THREE.Vector3(4, -34, -10)), c.clone().add(new __THREE.Vector3(0,0,-3))); await __wait(900); return 'underside'; })()",
+   "shot": true
+  },
+  {
+   "name": "09_tg_fold_arm_sep",
+   "expr": "(async()=>{ const st = __app.stationCtl; const names = st.modules.map(m=>m.meta.name); st.setFold(48); if (st.arms.length) { st.setArmFold(0, true); st.setArmJoint(0, 1, -35); } st.toggleSep(0); const c = __wn('TIANHE_NODE'); __lookAt(c.clone().add(new __THREE.Vector3(30, 26, 36)), c.clone().add(new __THREE.Vector3(0,0,-2))); await __wait(3600); return { names, state: st.getState() }; })()",
+   "shot": true
+  },
+  {
+   "name": "10_tg_restore",
+   "expr": "(async()=>{ const st = __app.stationCtl; st.setFold(0); st.toggleSep(0); if (st.arms.length) { st.setArmFold(0, false); st.resetArm(0); } await __wait(3600); return st.getState().moduleStates; })()",
+   "shot": false
+  },
+  {
+   "name": "11_tg_back_closeup",
+   "expr": "(async()=>{ const c = __wn('TIANHE_RESOURCE'); __lookAt(c.clone().add(new __THREE.Vector3(9, 6, -13)), c.clone()); await __wait(900); return 'aft view'; })()",
+   "shot": true
+  },
+  {
+   "name": "12_exit_tg",
+   "expr": "(async()=>{ __app.exitStationControl(); __app.select(null); await __wait(800); return 'ok'; })()",
+   "shot": false
+  },
+  {
+   "name": "13_progress_dialog",
+   "expr": "(async()=>{ const sc = __app.scene; const cand = Object.keys(sc.spacecraft || {}).map(k=>sc.spacecraft[k]).filter(e=>e.glbUrl && !e._glbLoaded); const entry = cand[0]; const pid = entry.id || entry.cfg?.id; const urlKey = entry.glbUrl.split('/').pop(); window.__origFetch = window.fetch; window.fetch = async function(input, init){ const u = (typeof input==='string') ? input : input.url; if(u.indexOf(urlKey) === -1) return window.__origFetch(input, init); const resp = await window.__origFetch(input, init); const buf = await resp.arrayBuffer(); const total = buf.byteLength; let pos = 0; const stream = new ReadableStream({ pull(ctrl){ return new Promise(res=>{ setTimeout(()=>{ const step = Math.max(4096, Math.floor(total*0.035)); const end = Math.min(total, pos+step); ctrl.enqueue(new Uint8Array(buf, pos, end-pos)); pos = end; res(); }, 140); }); } }); return new Response(stream, { status: 200, statusText: 'OK', headers: { 'Content-Type':'model/gltf-binary', 'Content-Length': String(total) } }); }; window.__loadDone = false; __app.select(pid).then(()=>{ window.__loadDone = true; }); await __until(()=>{ const el = document.querySelector('#task-progress'); return el && getComputedStyle(el).display !== 'none' && el.classList.contains('show') && document.querySelector('.tp-fill').style.width && parseFloat(document.querySelector('.tp-fill').style.width) >= 25; }, 30000); return { pid, urlKey, pct: document.querySelector('.tp-fill').style.width, text: (document.querySelector('#task-progress')||{}).innerText }; })()",
+   "shot": true,
+   "timeoutMs": 60000
+  },
+  {
+   "name": "14_progress_done",
+   "expr": "(async()=>{ await __until(()=>window.__loadDone || document.querySelector('#task-progress').classList.contains('show')===false, 60000); window.fetch = window.__origFetch; await __wait(1200); return { done: window.__loadDone, panelOpen: document.querySelector('#task-progress').classList.contains('show') }; })()",
+   "shot": true,
+   "timeoutMs": 90000
+  },
+  {
+   "name": "15_labels_en",
+   "expr": "(async()=>{ __setLang('en'); await __wait(600); __app.select('earth','planet'); await __wait(2200); return Array.from(document.querySelectorAll('.nav-item')).map(b=>b.innerText.replace(/\\s+/g,' ').trim()); })()",
+   "shot": true
+  },
+  {
+   "name": "16_nav_en_station",
+   "expr": "(async()=>{ __app.select(null); await __wait(400); document.querySelector('.nav-item[data-nav=\"station\"]').click(); await __wait(300); const btn = document.querySelector('.nav-item[data-nav=\"station\"]'); return { text: btn.innerText.replace(/\\s+/g,' ').trim(), label: btn.querySelector('.ni-label').textContent, width: Math.round(btn.querySelector('.ni-label').getBoundingClientRect().width) }; })()",
+   "shot": true
+  },
+  {
+   "name": "17_pilot_rear_close",
+   "expr": "(async()=>{ __setLang('zh'); await __wait(300); document.querySelector('.nav-item[data-nav=\"station\"]').click(); await __wait(150); document.querySelector('.sv-item[data-sv=\"shenlong\"] .sv-go').click(); await __until(()=>__app.pilot.ready, 60000); await __wait(300); __app.pilot._hideLaunchCutscene(); __app.pilot._finishLaunch(); await __wait(2000); const p = __app.pilot; const span = p.controls.minDistance / 0.9; const mPerU = 13/span; p._userOrbit = true; const target = p.pos.clone(); const eye = target.clone().add(new __THREE.Vector3(0.18*span, 0.12*span, -0.36*span).applyQuaternion(p.rig.quaternion)); p.camera.position.copy(eye); p.camera.lookAt(target); p.controls.target.copy(target); p.controls.update(); await __wait(800); const distTail = eye.clone().sub(target).length()*mPerU; return { distM: +distTail.toFixed(2) }; })()",
+   "shot": true,
+   "timeoutMs": 90000
+  },
+  {
+   "name": "18_pilot_belly",
+   "expr": "(async()=>{ const p = __app.pilot; const span = p.controls.minDistance / 0.9; const target = p.pos.clone(); const eye = target.clone().add(new __THREE.Vector3(-0.1*span, -0.34*span, -0.25*span).applyQuaternion(p.rig.quaternion)); p.camera.position.copy(eye); p.camera.lookAt(target); p.controls.target.copy(target); p.controls.update(); await __wait(800); return 'belly'; })()",
+   "shot": true
+  },
+  {
+   "name": "19_pilot_exit",
+   "expr": "(async()=>{ __app.pilot.exit(); await __wait(800); return { active: __app.pilot.active }; })()",
+   "shot": false
+  },
+  {
+   "name": "20_sun",
+   "expr": "(async()=>{ __app.select('sun','planet'); await __wait(2000); return 'sun'; })()",
+   "shot": true
+  },
+  {
+   "name": "21_saturn",
+   "expr": "(async()=>{ __app.select('saturn','planet'); await __wait(2000); return 'saturn'; })()",
+   "shot": true
+  },
+  {
+   "name": "22_uranus_mercury_mars",
+   "expr": "(async()=>{ __app.select('uranus','planet'); await __wait(1800); return 'uranus'; })()",
+   "shot": true
+  },
+  {
+   "name": "23_iss_ctl",
+   "expr": "(async()=>{ document.querySelector('.nav-item[data-nav=\"station\"]').click(); await __wait(150); document.querySelector('.sv-item[data-sv=\"iss\"] .sv-go').click(); await __until(()=>__app.scene._glbReady && __app.scene._glbReady.iss, 120000); await __wait(500); __app.enterStationControl('iss'); await __wait(2800); const c = __wn('ISS_Z1_TRUSS') || __app.scene.camera.position.clone().add(__app.scene.camera.getWorldDirection(new __THREE.Vector3()).multiplyScalar(40)); __lookAt(c.clone().add(new __THREE.Vector3(18, -26, 24)), c); await __wait(1000); return { issCtl: !!__app.stationCtl }; })()",
+   "shot": true,
+   "timeoutMs": 150000
+  }
+ ],
+ "outDir": "D:\\自研游戏\\太阳系/shots/final"
+}

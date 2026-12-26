@@ -16,6 +16,8 @@ Pure front end plus a tiny local static server. No build step, no backend, and n
 | --- | --- |
 | ![Shenlong-X flight](docs/screenshots/pilot.png) | ![Launch cutscene](docs/screenshots/cutscene.png) |
 
+![Tiangong upgraded close-up](docs/screenshots/tiangong-detail.png)
+
 ---
 
 ## ✨ Features
@@ -44,13 +46,20 @@ Pure front end plus a tiny local static server. No build step, no backend, and n
 - **Rebuilt landers**: Chang'e 4 + Yutu-2, Chang'e 5, Tianwen-1 + Zhurong and Chandrayaan-3 were remodeled from scratch without disc bases — gold MLI octagonal bodies, landing legs and crushable struts, ramps, panorama camera masts, LPR antennas, rocker-bogie wheels and national flags.
 
 ### Spacecraft missions
-- 32 real spacecraft: Voyager 1/2, New Horizons, Pioneer 10/11, Parker Solar Probe, Juno, Cassini, Galileo, Europa Clipper, Lucy, Psyche, Perseverance, Curiosity, Chang'e 5, Chang'e 4, Chandrayaan-3, Tianwen-1, the ISS, Tiangong, and more.
+- 32 real spacecraft entries in data: Voyager 1/2, New Horizons, Pioneer 10/11, Parker Solar Probe, Juno, Cassini, Galileo, Europa Clipper, Lucy, Psyche, Perseverance, Curiosity, Chang'e 5, Chang'e 4, Chandrayaan-3, Tianwen-1, and more. The ISS and Tiangong are **not** mixed into the Spacecraft list — they live in their own top-level category together with Shenlong-X (see below).
 - Mission trajectories (launch → gravity assist → flyby → orbit insertion) replay on a timeline, with dates and events at each node. Detail pages include NASA/JPL imagery and mission links.
 
-### Space-station control (ISS / Tiangong)
+### Stations & Vehicles (top-level category) and station control
+- The left navigation has a dedicated top-level item **`🏗 空间站与飞行器操作` / `Stations & Vehicles`** alongside *Bodies* and *Spacecraft*. It groups **Tiangong (Chinese Space Station)**, **the International Space Station**, and **Shenlong-X**, each with an *Operate › / Pilot ›* button. Neither space station appears in the Spacecraft list or picker.
 - Enter control mode to inspect the station up close in orbit and drive **both robotic arms joint by joint** (shoulder yaw/pitch, elbow, wrist).
 - Real-geometry **collision protection** stops an arm segment or end effector the instant it approaches a module or solar array — no clipping through the hull.
-- Click any **module** to read its description in the right-hand panel, then return to the overall station profile at any time. The station itself does not spin; it only follows its orbit around Earth.
+- Click any **module** to read its description, separate it from the station, and re-dock it. (Fixed a pre-existing bug where a separated module immediately bounced back to *docked* on the next frame.)
+
+### 2026-12-26 detail, responsiveness and rendering pass
+- **Tiangong model upgrade** (`tools/upgrade_tiangong.py`): 2048² WebP hull textures rebuilt with panel seams, rivets, thermal-control patches, hatch covers, streaks and matching normal/roughness maps; solar wings rebuilt with blue PV cells, silver busbars, sub-grid lines and amber Kapton backs; radiators get dense heat-pipe ribs. Added 26 detail sub-nodes (+12,552 tris, file only 16.4 MB → 17.2 MB): wing frames, cross-ribs, hinge blocks, tension struts, EVA handrails fitted to hull radii, cable runs, gold MLI payload boxes, a parabolic high-gain antenna dish with feed and tripod, whip antennas, RCS thruster clusters and truss cross-bracing. Original node names/hierarchy are untouched, so array folding, arm joints and module separation carry all new details with them.
+- **No see-through hollow views**: station, Shenlong-X and spacecraft GLB materials render `DoubleSide` (and the GLBs carry `doubleSided: true`), so back, belly and thruster angles no longer look into an empty shell.
+- **Instant feel + progress modal**: startup no longer preloads all spacecraft GLBs (~100 MB+) or the Shenlong-X model. Stations, probes and Shenlong-X load on demand; whenever a load takes real time a modal progress dialog (`src/progress.js`) shows MB downloaded and percentage (or an indeterminate spinner during scene parsing), and textures/shaders are pre-warmed once loaded.
+- **3D labels switch language**: body name sprites rebuild their `CanvasTexture` on language change, so switching to English updates the labels floating over planets in the 3D scene (previously only the HTML UI changed).
 
 ### Shenlong-X flight
 - Click **🚀 Pilot Shenlong-X** in the top bar to begin:
@@ -59,12 +68,12 @@ Pure front end plus a tiny local static server. No build step, no backend, and n
      - `W A S D` translation, `Q/E` yaw, `R/F` pitch, `Z/C` roll, `Space` main engine.
      - Constant thrust → constant acceleration → linear velocity growth. Space has no drag, so velocity persists when you let go. Attitude control uses the same model, with reverse thrust braking linearly to a stop.
      - Newtonian gravity is added inside a body's influence. Every orbit is calibrated to roughly **5 minutes per revolution**.
-     - **Chase camera**: the view follows the vehicle's nose direction. Hold the left mouse button to look around; release to smoothly return to the trailing camera. The scroll wheel changes distance.
+     - **Chase camera**: the default view is an elevated rear-starboard 3/4 angle about **10 m** from the tail (measured 11.4 m), much easier to read than a straight-on rear view. Dragging with the left mouse button changes the viewing angle and **keeps your chosen angle** afterwards (it no longer snaps back on release); the `↺ 重置视角 / Reset view` button in the pilot panel restores the default framing. The scroll wheel changes distance.
      - Pick any planet or moon as a destination and press **Set Sail**: autonomous cruise → retrograde braking → insertion into a near-circular orbit around the target.
      - Mechanisms inherited from the debug build: arm stow/deploy, solar-array folding, energy-module separation and docking, attitude reference rings, attitude indicator, and HUD.
 
 ### Extras
-- Two-level left navigation: Bodies, Spacecraft, Scale Modes, Distance Measurement, Display Options, and Time Speed. Time can be paused or accelerated; "Look at Earth" is always one click away.
+- Two-level left navigation: Bodies, Spacecraft, **Stations & Vehicles** (`空间站与飞行器操作`), Scale Modes, Distance Measurement, Display Options, and Time Speed. On narrow screens the secondary panel is offset so long labels never get covered. Time can be paused or accelerated; "Look at Earth" is always one click away.
 - Point-to-point distance measurement and display toggles (labels, orbit lines, mission routes, etc.) are grouped in one place.
 - Dedicated Jupiter and Saturn detail views (Great Red Spot, aurorae, rings) are built from the same source tree.
 - **English / Chinese UI**: use the `EN / 中` button in the top bar. The interface, body and spacecraft profiles, station-control panels, Shenlong-X HUD, and launch-cutscene subtitles all switch together. The choice is saved locally and restored on the next visit. Any untranslated text falls back to Chinese instead of going blank.
@@ -86,7 +95,7 @@ python server.py 8791
 On Windows you can also double-click **`启动太阳系.bat`**; it locates Python and opens the browser for you.
 
 > ⚠️ Do not open `index.html` directly with `file://` — browsers block ES modules and texture loading with CORS. Always use the local HTTP server.
-> The first load includes roughly 300 MB of models and 8K textures, so allow the progress bar to finish.
+> Planet GLBs were slimmed offline to ~18 MB total and spacecraft/station/Shenlong GLBs load on demand, so the initial scene becomes interactive much sooner; a modal progress bar appears whenever an on-demand model download takes noticeable time.
 
 ---
 
@@ -96,8 +105,9 @@ On Windows you can also double-click **`启动太阳系.bat`**; it locates Pytho
 | --- | --- |
 | Global | Left-drag to orbit · right-drag to pan · scroll to zoom (toward the cursor) |
 | Left navigation | Click a top-level category to expand its panel; click a body or spacecraft to focus and read its profile |
-| Station control | Select an arm joint or module in the left panel; selecting a module shows its description on the right, with a button to return to the station overview |
-| Shenlong-X | `WASD` translate · `Q/E` yaw · `R/F` pitch · `Z/C` roll · `Space` main engine · `Esc` exit; drag to look around, release to recenter |
+| Stations & Vehicles | Left-nav top-level item (`空间站与飞行器操作`): click an entry to focus, or `Operate ›` for station control / `Pilot ›` to fly Shenlong-X |
+| Station control | Select an arm joint or module in the left panel; selecting a module shows its description on the right, with separate / re-dock controls |
+| Shenlong-X | `WASD` translate · `Q/E` yaw · `R/F` pitch · `Z/C` roll · `Space` main engine · `Esc` exit; drag to change camera angle (persists), `↺ Reset view` restores default |
 
 ---
 
@@ -116,11 +126,13 @@ src/
   pilot.js                  Shenlong-X flight mode (dynamics, navigation, camera, cutscene bridge)
   shenlongx-detail.js       Shenlong-X model mechanisms (arrays, arm, engine plumes)
   station-control.js        Station control (arm joints, collision detection, modules)
+  progress.js               Modal progress dialog for on-demand model loading (MB / %)
   jupiter-view.js / saturn-ring.js / sun-code.js / jupiter-code.js   Planet details
   info/                     Detail-page content data
   spacecraft-models.js / spacecraft-events.js   Spacecraft models and mission events
   i18n.js / i18n/           English/Chinese dictionaries and dynamic DOM translation
-models/                     GLB models for planets, moons, stations, and Shenlong-X (8K maps embedded)
+models/                     GLB models for planets, moons, stations, and Shenlong-X
+  tiangong.glb              Upgraded Tiangong (2048² WebP PBR detail maps + structural sub-nodes, ~17 MB)
   probes/                   30 spacecraft GLBs (23 NASA Eyes models + 7 procedurally built PBR models)
   moons_glb/                NASA shape models for Phobos, Deimos, Mimas, Proteus
 textures/                   Planet, moon, starfield, and spacecraft imagery
@@ -144,7 +156,10 @@ docs/screenshots/           README screenshots
 - Bilingual runtime: Chinese source strings are dictionary keys, with a MutationObserver layer for dynamic DOM and long-key partial replacement for composed HUD strings. Missing translations fall back to Chinese.
 - **Night-side gate & soft terminator**: `applyNightSideGate()` multiplies the surface colour by `mix(nightMin, 1, day)` in the fragment shader (and scales direct specular), so ambient/hemisphere lights can never grey out the night hemisphere; `applySoftTerminator()` adds a narrow gaussian scatter band instead of brightening the whole dark side.
 - **Small-body focus**: moons/dwarfs cache a fixed world radius while focused (`_moonFocusWorldR`) so zooming in does not fight the screen-size compensation; the wheel floor is computed from the bounding sphere (`max(1.26 r, 1.22 R_bound)`) and a fill light tiered by body radius (0.35 / 0.85 / 1.65) tracks the focused body so bright ice moons never clip to white.
-- **Probe models**: all 30 spacecraft load external GLB assets; each model is normalised by its measured bounding span, wrapped in a turntable pivot at the geometric centre, and its materials are pre-compiled (`renderer.compileAsync`) the moment the GLB arrives so the first focus does not stall.
+- **On-demand spacecraft / station GLBs**: `buildSpacecraft` only records `entry.glbUrl` and leaves a placeholder dot/octahedron; `scene.ensureGLBModel(id, onProgress)` loads, normalises (by measured bounding span, turntable pivot at geometric centre) and pre-compiles materials once per model (`_glbPromise` deduplication) and reports byte-level progress to the modal dialog. Shenlong-X likewise loads its GLB on entering pilot mode, then pre-uploads hull textures and compiles its materials before flying.
+- **Geometry & LOD budget**: the 7 FBX-derived planet GLBs were rebuilt as 128×72 equirectangular spheres preserving exact UV orientation and embedded maps (`tools/slim_planet_glbs.py`, ~85 MB → ~18 MB total, 18,432 tris each); the 1.05M-tri Moon high-poly GLB is only drawn when focused or wider than 110 px on screen, otherwise a matching 48×32 LOD sphere is drawn. Spacecraft models attached to host bodies hide their mesh bodies when their projected height drops below 10 px (instead of forcing them visible in panoramic views). Sun, Saturn ring and Enceladus plume segment counts were trimmed and the scale-comparison overlay refreshes every 6th frame outside pilot mode.
+- **Launch cutscene GPU suspension**: the launch iframe previously kept rendering its rocket scene behind the main canvas even after `pause()` whenever engine plume parameters were non-zero. It now exposes `suspend()` / `wake()` on `window.__cutscene` to halt its rAF render loop completely while flying; if skipped before the iframe is ready, its `src` is unloaded and lazily reloaded on the next flight. Combined with the LOD work this lifted measured overview performance (headless GPU Chrome, 1440×900, Radeon 780M) from **3.5–4.4 fps** (~1,600 draw calls / 5M tris) to **60 fps** (~278 calls / ~0.28M tris) and pilot mode from **1.6–5 fps** to **~60 fps**.
+- **3D label texture refresh**: in this vendored Three.js r160 setup, mutating an existing sprite canvas and setting `texture.needsUpdate = true` did not re-upload to the GPU; `relabelSprite` now draws on the same canvas and assigns a fresh `THREE.CanvasTexture` (disposing the old one), which updates the on-screen label reliably in both languages.
 - **Switch smoothness**: the renderer pre-uploads every texture and compiles the whole scene during the loading overlay (`_prewarmRenderer`), then re-runs an incremental compile after late assets land. Measured on a Radeon 780M (D3D11, 1440×900): repeated switching between planets/moons holds a 16–19 ms frame (p50 16.6 ms, p95 19.7 ms for probes); the very first visit to a planet still pays a one-off shader-compile hitch of roughly 0.2–0.8 s.
 - **Procedural probe modelling**: `tools/pbr_glb.py` is a small numpy+PIL PBR mesh/GLB writer (PV cells, crinkled MLI, radiators, dishes, heatshields, regolith pads, lathes, flag decals); `tools/build_probe_glbs.py` assembles the seven spacecraft that NASA Eyes has no model for (BepiColombo, Solar Orbiter, Chandrayaan-3, Chang'e-5, Chang'e-4, Tianwen-1, Vega 1).
 

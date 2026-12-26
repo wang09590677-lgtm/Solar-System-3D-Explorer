@@ -42,6 +42,7 @@ import { buildSaturnRing } from './saturn-ring.js';
 import { LAUNCH_SITES, realPlanetPosition, launchSiteHelio, eventPosition, moonOffset } from './ephemeris.js';
 import { SPACECRAFT_EVENTS, BODY_RADIUS_KM } from './spacecraft-events.js';
 import { STATION_ORBITS, propagateStation, EARTH_RADIUS_KM } from './leo-orbit.js';
+import { lang } from './i18n.js';
 
 export const SCENE_UNITS_PER_AU = 100; // 1 AU = 100 场景单位（海王星轨道 ≈ 3000）
 
@@ -615,6 +616,51 @@ function loadImageScaled(url, maxWidth) {
 const _directTexCache = new Map();
 
 /**
+ * 与 FBX→GLB 行星 / moon.glb 的 UV 约定完全一致的等距圆柱球（单位半径）。
+ *
+ * 实测（对 models/planets/*.glb 与 moon.glb 顶点采样拟合，误差 < 0.004）：
+ *   行星：u = atan2(x, z) / 2π (mod 1)     moon：u = atan2(x, z) / 2π + 0.5
+ *   两者：v = 0.5 − asin(y/r) / π          （北极 v=0，南极 v=1）
+ * 所以只要按同一公式生成新球，贴图坐标与高模完全一致 —— 用来做月球等
+ * 高面数球体的远景 LOD 替身（贴图/材质直接共用）。
+ *
+ * @param {number} uShift  0 = 行星约定，-0.5 = moon.glb 约定
+ * @param {number} W 经向分段
+ * @param {number} H 纬向分段
+ * @param {number} flattenY 极轴压缩（扁率）
+ */
+function makeEquirectSphereGeometry(uShift = 0, W = 48, H = 32, flattenY = 1) {
+  const pos = [], nrm = [], uv = [], idx = [];
+  for (let iv = 0; iv <= H; iv++) {
+    const v = iv / H;
+    const lat = (0.5 - v) * Math.PI;
+    const cl = Math.cos(lat), sy = Math.sin(lat);
+    for (let iu = 0; iu <= W; iu++) {
+      const u = iu / W;
+      const a = 2 * Math.PI * (u + uShift);
+      const x = Math.sin(a) * cl, z = Math.cos(a) * cl, y = sy * flattenY;
+      pos.push(x, y, z);
+      const l = Math.hypot(x, y, z) || 1;
+      nrm.push(x / l, y / l, z / l);
+      uv.push(u, v);
+    }
+  }
+  for (let iv = 0; iv < H; iv++) {
+    for (let iu = 0; iu < W; iu++) {
+      const a = iv * (W + 1) + iu, b = a + 1, c = a + (W + 1), d = c + 1;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeBoundingSphere();
+  return g;
+}
+
+/**
  * 确定性不规则小卫星岩块几何体（用于没有官方形状模型的极小卫星，如木卫五）。
  * 输出球心在原点、体积等效半径 = 1 的几何体，可直接配合 unitGeo 使用。
  */
@@ -840,12 +886,9 @@ function makeFlowingDashMaterial(color) {
 }
 
 /**
- * 生成文字标签 Sprite
- * @param {string} text 文本
- * @param {string} color CSS 颜色
- * @param {number} fontSize 字号
+ * 把文字画进标签 canvas（可重复调用：切换语言时用新文本重绘同一块 canvas）
  */
-function makeTextSprite(text, color = '#ffffff', fontSize = 44) {  const c = document.createElement('canvas');
+function drawLabelCanvas(c, text, color = '#ffffff', fontSize = 44) {
   const ctx = c.getContext('2d');
   ctx.font = `600 ${fontSize}px "Microsoft YaHei", sans-serif`;
   const w = Math.ceil(ctx.measureText(text).width) + 26;
@@ -857,6 +900,18 @@ function makeTextSprite(text, color = '#ffffff', fontSize = 44) {  const c = doc
   g.shadowBlur = 10;
   g.fillStyle = color;
   g.fillText(text, 13, c.height / 2);
+  return c.width / c.height;
+}
+
+/**
+ * 生成文字标签 Sprite
+ * @param {string} text 文本
+ * @param {string} color CSS 颜色
+ * @param {number} fontSize 字号
+ */
+function makeTextSprite(text, color = '#ffffff', fontSize = 44) {
+  const c = document.createElement('canvas');
+  const baseScale = drawLabelCanvas(c, text, color, fontSize);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   const spr = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -864,8 +919,32 @@ function makeTextSprite(text, color = '#ffffff', fontSize = 44) {  const c = doc
     sizeAttenuation: false,   // 标签保持恒定屏幕像素尺寸，远处也能看清
   }));
   spr.renderOrder = 999;
-  spr.userData.baseScale = c.width / c.height;
+  spr.userData.baseScale = baseScale;
+  spr.userData.textColor = color;
+  spr.userData.fontSize = fontSize;
+  spr.userData.zhText = text;
   return spr;
+}
+
+/** 切换语言后重绘标签 Sprite 的文字（返回是否有变化） */
+function relabelSprite(spr) {
+  const en = lang() === 'en';
+  const want = (en ? (spr.userData.enText || spr.userData.zhText) : spr.userData.zhText);
+  if (!want || spr.userData._curText === want) return false;
+  spr.userData._curText = want;
+  const old = spr.material && spr.material.map;
+  const c = old && old.image;
+  if (!c || !c.getContext) return false;
+  spr.userData.baseScale = drawLabelCanvas(c, want, spr.userData.textColor || '#ffffff', spr.userData.fontSize || 44);
+  // ⚠️ 实测（2026-12-27）：对已上传过的 CanvasTexture 改画布 + needsUpdate 并不会重新上传
+  //   （画面仍显示旧文字）。改为用同一画布新建一张 CanvasTexture 换上去，旧纹理释放。
+  const nt = new THREE.CanvasTexture(c);
+  nt.colorSpace = THREE.SRGBColorSpace;
+  nt.needsUpdate = true;
+  spr.material.map = nt;
+  spr.material.needsUpdate = true;
+  if (old) { try { old.dispose(); } catch (e) { /* 忽略 */ } }
+  return true;
 }
 
 /* ───────────────────────── 主类 ───────────────────────── */
@@ -3533,6 +3612,19 @@ export class SolarSystemScene {
       group.add(mesh);
       this.scene.add(group);
 
+      // ⭐ 月球高模 105 万三角：远景 / 未聚焦时用「同 UV 约定」的低模球替身
+      //   （材质与 16K LROC 贴图直接共用，肉眼无差别），只在聚焦或足够大时才画高模。
+      let lodLow = null;
+      if (m.id === 'moon' && useGLB) {
+        lodLow = new THREE.Mesh(makeEquirectSphereGeometry(-0.5, 48, 32, 1), mat);
+        lodLow.name = 'moon_lod';
+        lodLow.userData = { id: m.id, kind: 'moon', data: m };
+        lodLow.scale.setScalar(r);
+        lodLow.visible = false;
+        group.add(lodLow);
+        this.pickables.push(lodLow);
+      }
+
       // 土卫二南极水汽羽流：挂在 mesh 局部坐标（南极朝局部 -Y），随 mesh.scale 同步缩放
       let plumes = null;
       if (m.id === 'enceladus') {
@@ -3543,6 +3635,7 @@ export class SolarSystemScene {
       this.bodies.set(m.id, {
         id: m.id,
         group, mesh, data: m, r, isMoon: true, plumes,
+        lodHigh: lodLow ? mesh : null, lodLow,
         // 月球 GLB 几何体是单位半径，setMode 不能按新半径重建 SphereGeometry。
         unitGeo: useGLB,
         parent: m.parent, moonA: m.a, moonPeriod: m.period, moonE: m.e ?? 0,
@@ -3663,10 +3756,16 @@ export class SolarSystemScene {
       //   ⚠️ modelSpan 必须用「加载后的实际包围盒」重算（见 _loadGLBModel），
       //     否则贴地球表面的缩放基准是错的（ISS 原始模型跨度 ~5 单位，
       //     而程序化探测器是 1.4~4.2 —— 不归一化会差 3 倍）。
-      if (glbUrl) this._loadGLBModel(sc.id, glbUrl, g, entry);
+      // ⭐ 2026-12-27 性能改造：外部 GLB（32 台探测器 + 两座空间站）**不再启动即全部加载**。
+      //   旧做法：页面刚出画面就并发拉 30+ 个 GLB（合计 150MB+），每到一个就解析/编译/
+      //   上传贴图，主线程被连续占用十几秒 → 用户「画面有了但点不动」。
+      //   现在：启动只保留 dot/halo + 八面体占位（几乎零成本），
+      //   真正选中 / 进入站控 / 驾驶时才按需加载，并弹进度条（见 ensureGLBModel）。
+      if (glbUrl) entry.glbUrl = glbUrl;
 
       // 探测器标签
       const spr = makeTextSprite(sc.name, sc.color, 30);
+      spr.userData.enText = sc.en || sc.name;
       spr.userData.target = `sc:${sc.id}`;
       spr.renderOrder = 998;
       this.scene.add(spr);
@@ -3879,6 +3978,37 @@ export class SolarSystemScene {
     return this._probeEnvTex;
   }
 
+  /**
+   * 按需加载某台探测器 / 空间站的外部 GLB 模型（幂等，可重复调用）。
+   * 启动时不加载任何探测器 GLB —— 只有用户选中、进入站控或驾驶时才调这里，
+   * 期间由调用方（app.js）弹带进度条的等待弹窗。
+   * @param {string} id 探测器 id
+   * @param {(loaded:number,total:number)=>void} [onProgress]
+   * @returns {Promise<object|null>} 模型就位后的 spacecraft 条目
+   */
+  ensureGLBModel(id, onProgress) {
+    const entry = this.spacecrafts.find((s) => s.data.id === id);
+    if (!entry) return Promise.resolve(null);
+    if (entry._glbLoaded) { if (onProgress) onProgress(1, 1); return Promise.resolve(entry); }
+    if (!entry.glbUrl) return Promise.resolve(entry);
+    if (onProgress) entry._glbOnProgress = onProgress;
+    if (!entry._glbPromise) {
+      entry._glbPromise = this._loadGLBModel(id, entry.glbUrl, entry.group, entry)
+        .then(() => {
+          entry._glbLoaded = true;
+          entry._glbPromise = null;
+          entry._glbOnProgress = null;
+          return entry;
+        })
+        .catch((e) => {
+          entry._glbPromise = null;
+          entry._glbOnProgress = null;
+          throw e;
+        });
+    }
+    return entry._glbPromise;
+  }
+
   _loadGLBModel(id, url, g, entry) {
     if (!this._glbCache) this._glbCache = new Map();
     if (!this._glbCache.has(url)) {
@@ -3900,15 +4030,30 @@ export class SolarSystemScene {
         loader.load(url, (gltf) => {
           draco.dispose();
           resolve(gltf.scene);
-        }, undefined, (err) => {
+        }, (ev) => {
+          // 下载进度 → 通知所有等待该 URL 的调用方（用于弹窗进度条）
+          const c = this._glbCache.get(url);
+          if (c && c._progressCbs) {
+            for (const cb of c._progressCbs) { try { cb(ev && ev.loaded || 0, ev && ev.total || 0); } catch (e) { /* 忽略 */ } }
+          }
+        }, (err) => {
           draco.dispose();
           reject(err);
         });
       });
+      p._progressCbs = [];
       this._glbCache.set(url, p);
     }
 
-    this._glbCache.get(url).then((root) => {
+    const cached = this._glbCache.get(url);
+    const entryCb = (loaded, total) => {
+      if (entry._glbOnProgress) { try { entry._glbOnProgress(loaded, total); } catch (e) { /* 忽略 */ } }
+    };
+    if (!cached._progressCbs) cached._progressCbs = [];
+    cached._progressCbs.push(entryCb);
+
+    return cached.then((root) => {
+      cached._progressCbs = (cached._progressCbs || []).filter((cb) => cb !== entryCb);
       // ── 居中：pivot 在 SSREF_IGOAL 上，不在几何中心 ──
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root);
@@ -3932,6 +4077,14 @@ export class SolarSystemScene {
             if (mm.isMeshStandardMaterial || mm.isMeshPhysicalMaterial) {
               if (probeEnv && !mm.userData._origEnvKept) mm.envMap = probeEnv;
               mm.envMapIntensity = mm.transparent ? 0.4 : 0.65;
+              mm.needsUpdate = true;
+            }
+            // ⭐ 2026-12-26 用户反馈「从有些角度能看穿模型，直接看到里面是空的」：
+            //   外部 GLB 里不少舱段/喷管/桁架是单面材质（doubleSided 缺省 false），
+            //   背面被剔除后就能透过外壳看到背景/内腔。统一改成双面渲染，
+            //   这样从任何角度看到的是壳体内壁而不是「空的」。
+            if (mm.side !== THREE.DoubleSide) {
+              mm.side = THREE.DoubleSide;
               mm.needsUpdate = true;
             }
           }
@@ -4046,8 +4199,11 @@ export class SolarSystemScene {
       if (typeof this.onGLBModelReady === 'function') {
         try { this.onGLBModelReady(id, span); } catch (e) { /* 回调失败不影响渲染 */ }
       }
+      return entry;
     }).catch((e) => {
+      cached._progressCbs = (cached._progressCbs || []).filter((cb) => cb !== entryCb);
       console.error('[glb] 加载失败', url, e);
+      throw e;
     });
   }
 
@@ -4096,6 +4252,7 @@ export class SolarSystemScene {
 
     for (const p of PLANETS) {
       const spr = makeTextSprite(p.name, '#ffffff');
+      spr.userData.enText = p.en || p.name;
       spr.userData.target = p.id;
       spr.userData.kind = 'planet';
       spr.userData.labelPx = 23;   // 标签在屏幕上的目标高度（像素）
@@ -4106,6 +4263,7 @@ export class SolarSystemScene {
     }
     for (const m of MOONS) {
       const spr = makeTextSprite(m.name, '#cfd8e3', 34);
+      spr.userData.enText = m.en || m.name;
       spr.userData.target = m.id;
       spr.userData.kind = 'moon';
       spr.userData.labelPx = 17;
@@ -4114,6 +4272,18 @@ export class SolarSystemScene {
       this.scene.add(spr);
       this.labelSprites.push(spr);
     }
+    this.refreshLabelText();
+  }
+
+  /**
+   * 切换语言后重绘所有 3D 标签文字（天体 / 卫星 / 探测器）。
+   * 太阳、矮行星、发射场等若也有标签一并覆盖。
+   */
+  refreshLabelText() {
+    let n = 0;
+    for (const spr of this.labelSprites) if (relabelSprite(spr)) n++;
+    for (const spr of this.spacecraftLabels) if (relabelSprite(spr)) n++;
+    return n;
   }
 
   /* ─────────────── 矮行星 ─────────────── */
@@ -5227,6 +5397,14 @@ export class SolarSystemScene {
           a.visible = true;
         }
       }
+
+      // ⭐ 月球高模 LOD：聚焦或屏幕上足够大（>110px）才画 105 万三角的 LROC 高模，
+      //   其余时候画同 UV 约定的低模球（1.5k 三角）—— 全景/远景直接省掉 100 万三角。
+      if (b.lodHigh && b.lodLow) {
+        const high = this.focusId === b.id || (b.px || 0) > 110;
+        b.lodHigh.visible = high;
+        b.lodLow.visible = !high;
+      }
     }
     // 太阳光晕与日冕层是 group 的子节点，不随 mesh.scale 变化，
     // 这里手动同步到「视觉半径」，否则补偿放大后光晕会相对变小、失去日冕感。
@@ -5243,6 +5421,7 @@ export class SolarSystemScene {
     if (this.scGroup) {
       for (const s of this.spacecrafts) {
         const dist = camera.position.distanceTo(s.group.position);
+        s._hideBody = false;
 
         // ⭐⭐ 聚焦锁定：正在被「选中聚焦」的探测器，**冻结缩放**（2026-12-09）。
         //
@@ -5400,6 +5579,15 @@ export class SolarSystemScene {
           // 近景会变成一团糊在星球上的白光。
           if (s.dot) s.dot.visible = false;
           if (s.halo) s.halo.visible = false;
+          // ⭐ 远景下锚定探测器的模型只有几个像素（全景下 0.5px 级），
+          //   但此前 dot 被强制收起 → LOD 判定 body.visible=true → 全景下
+          //   15 台着陆/环绕探测器（含 20 万面的火星车等）照画不误，
+          //   每帧多出 700+ draw call、86 万三角。按屏幕像素判定：
+          //   模型最大边 < 10px 时隐藏 body（用户看不见，也不影响聚焦）。
+          if (s.hasModel && s.body) {
+            const modelPxH = (s.modelSpan || 3.0) * s.group.scale.x / Math.max(1e-9, perPixelAt(dist));
+            if (modelPxH < 10) s._hideBody = true;
+          }
           continue;
         }
 
@@ -5446,7 +5634,7 @@ export class SolarSystemScene {
       for (const s of this.spacecrafts) {
         if (!s.hasModel || !s.body) continue;
         const focused = this.focusId && this.focusId === s.data.id;
-        s.body.visible = focused || !(s.dot && s.dot.visible);
+        s.body.visible = focused || (!s._hideBody && !(s.dot && s.dot.visible));
       }
     }
   }

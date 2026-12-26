@@ -1,0 +1,9 @@
+{"width":1440,"height":900,"initWaitMs":9000,"gpu":true,
+ "initExpr":"window.__wait=(ms)=>new Promise(r=>setTimeout(r,ms)); window.__until=async(fn,ms=60000)=>{const t0=performance.now(); while(!fn()){ if(performance.now()-t0>ms) return false; await __wait(100);} return true;}; true;",
+ "steps":[
+  {"name":"a_tg_ctl","expr":"(async()=>{ document.querySelector('.nav-item[data-nav=\"station\"]').click(); await __wait(150); document.querySelector('.sv-item[data-sv=\"tiangong\"] .sv-go').click(); await __until(()=>__app.scene._glbReady && __app.scene._glbReady.tiangong); await __wait(400); __app.enterStationControl('tiangong'); await __wait(2500); return !!__app.stationCtl; })()","shot":true,"timeoutMs":60000},
+  {"name":"b_tg_close","expr":"(async()=>{ const cam=__app.scene.camera, ctl=__app.controls; cam.position.lerp(ctl.target, 0.55); await __wait(1200); return +cam.position.distanceTo(ctl.target).toFixed(3); })()","shot":true},
+  {"name":"c_exit","expr":"(async()=>{ __app.exitStationControl(); __app.select(null); await __wait(600); return 'ok'; })()","shot":false},
+  {"name":"d_iss_ctl","expr":"(async()=>{ document.querySelector('.nav-item[data-nav=\"station\"]').click(); await __wait(150); document.querySelector('.sv-item[data-sv=\"iss\"] .sv-go').click(); await __until(()=>__app.scene._glbReady && __app.scene._glbReady.iss, 120000); await __wait(500); __app.enterStationControl('iss'); await __wait(3000); return !!__app.stationCtl; })()","shot":true,"timeoutMs":150000},
+  {"name":"e_iss_close","expr":"(async()=>{ const cam=__app.scene.camera, ctl=__app.controls; cam.position.lerp(ctl.target, 0.55); await __wait(1200); return +cam.position.distanceTo(ctl.target).toFixed(3); })()","shot":true}
+ ],"outDir":"D:/自研游戏/太阳系/shots/cmp"}

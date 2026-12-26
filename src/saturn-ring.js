@@ -193,11 +193,13 @@ export function buildSaturnRing(opts = {}) {
   //   ⇒ 主体交给环本体（径向剖面贴图）；
   //   颗粒层用 1px 小点 + 高数量 + 低透明度，堆出「细密微尘薄膜」的质感。
   const chunkCount = opts.chunkCount ?? 240;
-  const grainCount = opts.grainCount ?? 120000;
+  // 2026-12-27 性能：12 万微粒 → 4.5 万（远景只是细密薄膜，数量再多也分辨不出）
+  const grainCount = opts.grainCount ?? 45000;
 
   /* ── 1. 环本体 ── */
   // 周向分段要足够密，否则近看环的边缘会呈多边形
-  const geo = new THREE.RingGeometry(inner, outer, 1024, 64);
+  // 2026-12-27 性能：1024×64 分段 = 13 万三角，而环是平面贴图，512×16 已足够平滑（1.6 万三角）
+  const geo = new THREE.RingGeometry(inner, outer, 512, 16);
   geo.rotateX(-Math.PI / 2);   // 放到 XZ 平面（与赤道一致）
 
   const tex = makeRingTexture(4096);

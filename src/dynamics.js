@@ -1288,7 +1288,8 @@ export function makeEnceladusPlumes(radius) {
       const len = v.len * r * (layer === 0 ? 1.0 : 0.78);
       const rTip = len * (layer === 0 ? 0.26 : 0.42);
       const rBase = len * (layer === 0 ? 0.022 : 0.032);
-      const geo = new THREE.CylinderGeometry(rTip, rBase, len, 36, 28, true);
+      // 2026-12-27 性能：36×28 分段 = 2 千三角/层，羽流是半透明体积光锥，20×10 足够
+      const geo = new THREE.CylinderGeometry(rTip, rBase, len, 20, 10, true);
       geo.translate(0, len / 2, 0);
       const mat = new THREE.ShaderMaterial({
         uniforms: {

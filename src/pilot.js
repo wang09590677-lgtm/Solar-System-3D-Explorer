@@ -14,6 +14,7 @@ import { GLTFLoader } from 'three/addons/GLTFLoader.js';
 import { PLANETS, MOONS } from './data.js';
 import { ShenlongXDetail } from './shenlongx-detail.js';
 import { lang } from './i18n.js';
+import { showProgress, nextPaint } from './progress.js';
 
 const SHIP_MODEL = 'models/shenlongx.glb';
 // 观测模式地球半径 3.0（直径 6），月球 r≈1.74。
@@ -104,10 +105,16 @@ export class Pilot {
     this._gravMag = 0;                  // 主导引力大小（u/s²，HUD 显示）
     this._gravBody = null;              // 主导引力天体名
     this._camLastQ = null;              // 上一帧机体四元数（追尾机位姿态跟随用）
-    this._dragging = false;             // 鼠标按住左键拖拽环视中（松开后自动回归追尾视角）
-    // 默认追随视角：机体正后方略抬高（无横向偏移 ⇒ 视线正前方 = 机头指向）。
-    // 局部坐标系：机头 +Z、天顶 +Y、右 +X。
-    this._chaseBaseOff = new THREE.Vector3(0, SHIP_SPAN * 0.6, -SHIP_SPAN * 2.6);
+    this._dragging = false;             // 鼠标按住左键拖拽环视中
+    // ⭐ 默认追随视角（2026-12-26 用户要求）：
+    //   原来是正后方略抬高（0, 0.6, -2.6）×span —— 基本正对机尾，不方便观察机身。
+    //   改为「后上方偏右 3/4 机位」：机长 13 m ↔ SHIP_SPAN，偏移 (0.55, 0.40, -1.05)×span
+    //   ⇒ 相机距机尾约 10 m、距机身中心约 16 m，能看到后半身与右侧机身轮廓。
+    //   局部坐标系：机头 +Z、天顶 +Y、右 +X。
+    this._chaseBaseOff = new THREE.Vector3(SHIP_SPAN * 0.55, SHIP_SPAN * 0.40, -SHIP_SPAN * 1.05);
+    // 用户拖拽改变视角后锁定当前视角（不再自动回正到默认机位）
+    this._userOrbit = false;
+    this._dragStartOff = null;
     this.auto = false;
     this.destId = null;
     this.launchT = 0;
@@ -142,7 +149,8 @@ export class Pilot {
     this._buildAttitudeRef();
     this._bindUI();
     this._bindKeys();
-    this._loadModel();
+    // ⭐ 2026-12-27 性能改造：21MB 的神龙X GLB 不再随页面启动加载，
+    //   首次点击「驾驶神龙X」时按需下载并显示进度条（见 _enterWithProgress）。
   }
 
   /* ─────────────── 资源装配 ─────────────── */
@@ -248,16 +256,21 @@ export class Pilot {
     this.rimLight.position.copy(p).add(local(-10, 5, -12).multiplyScalar(0.25));
     this.rimLight.target.position.copy(p);
 
-    // 相机补光按「顺光/逆光」自动调制度：
+    // 相机补光按「顺光/逆光」自动调制度 + 按相机到机身实际距离反算强度：
     //   太阳在镜头背后（顺光）→ 机身已被太阳照亮，补光只留 35%，避免又照白；
     //   太阳在机身背后（逆光）→ 补光给满，否则只剩黑剪影。
+    //   ⚠️ 点光衰减 1/d²：相机离得近时（默认机位距机尾仅 ~10 m）固定强度会过曝，
+    //      所以按 (d/dRef)² 缩放，保证机身处的辐照度恒定 ≈ 2.8。
     if (this.pilotLight) {
       const toCam = this.camera.position.clone().sub(p);
       if (toCam.lengthSq() > 1e-12) {
+        const dCam = toCam.length();
         toCam.normalize();
         const cos = THREE.MathUtils.clamp(toSun.dot(toCam), -1, 1);
         const k = 0.35 + 0.65 * (1 - cos) * 0.5;   // 顺光 0.35 ↔ 逆光 1.0
-        this.pilotLight.intensity = this._camFillBase * k;
+        const dRef = SHIP_SPAN * 2.4;
+        const distK = THREE.MathUtils.clamp((dCam * dCam) / (dRef * dRef), 0.18, 2.4);
+        this.pilotLight.intensity = this._camFillBase * k * distK;
       }
     }
   }
@@ -310,16 +323,36 @@ export class Pilot {
     this.attitudeRef = g;
   }
 
-  async _loadModel() {
+  _loadModel(onProgress) {
+    if (this.ready) return Promise.resolve();
+    // 并发调用共享同一次加载（避免第二次调用看到 loading=true 直接返回、误判失败）
+    if (!this._loadPromise) {
+      this._loadPromise = this._doLoadModel(onProgress).finally(() => { this._loadPromise = null; });
+    }
+    return this._loadPromise;
+  }
+
+  async _doLoadModel(onProgress) {
     if (this.loading || this.ready) return;
     this.loading = true;
     this._msg('正在载入神龙X高精度模型…');
     try {
       const gltf = await new Promise((resolve, reject) => {
-        new GLTFLoader().load(SHIP_MODEL, resolve, undefined, reject);
+        new GLTFLoader().load(SHIP_MODEL, resolve, (ev) => {
+          if (onProgress) { try { onProgress(ev && ev.loaded || 0, ev && ev.total || 0); } catch (e) { /* 忽略 */ } }
+        }, reject);
       });
       const root = gltf.scene;
       root.updateMatrixWorld(true);
+      // ⭐ 2026-12-26：神龙X 的 GLB 材质原本是单面（doubleSided 缺省 false），
+      //   从机腹/喷管/进气道等背面角度会「看穿」成空的。统一双面渲染。
+      root.traverse((o) => {
+        if (!o.isMesh) return;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const mm of mats) {
+          if (mm && mm.side !== THREE.DoubleSide) { mm.side = THREE.DoubleSide; mm.needsUpdate = true; }
+        }
+      });
       const box = new THREE.Box3().setFromObject(root);
       const size = box.getSize(new THREE.Vector3());
       const center = box.getCenter(new THREE.Vector3());
@@ -344,6 +377,23 @@ export class Pilot {
         this.detail.setAlpha(this._uiSolar.alpha);
       }
       this.ready = true;
+      // 预编译机身材质 + 预上传贴图（此时 rig 仍隐藏）：否则首次进入驾驶的那一帧
+      // 要把 16 套 PBR 材质 + 4K 贴图一次性编译上传 → 明显卡顿（实测单帧 >1s）。
+      try {
+        const r = this.scene.renderer;
+        const seenTex = new Set();
+        this.rig.traverse((o) => {
+          if (!o.isMesh) return;
+          const mats = Array.isArray(o.material) ? o.material : [o.material];
+          for (const m of mats) {
+            if (!m) continue;
+            for (const k of ['map', 'normalMap', 'roughnessMap', 'metalnessMap', 'emissiveMap', 'aoMap']) {
+              if (m[k] && m[k].isTexture && !seenTex.has(m[k])) { seenTex.add(m[k]); try { r.initTexture(m[k]); } catch (e) { /* 忽略 */ } }
+            }
+          }
+        });
+        if (r.compile) r.compile(this.rig, this.camera);
+      } catch (e) { /* 预编译失败不影响使用 */ }
       this._msg('神龙X已就绪（继承原版 PBR / 喷流 / 机构）· 点击「驾驶神龙X」开始发射');
     } catch (e) {
       console.error('[pilot] 神龙X 加载失败', e);
@@ -414,6 +464,12 @@ export class Pilot {
     on('pilot-deploy', () => { if (this.detail) this.detail.toggleStow(false); });
     on('pilot-sep', () => { if (this.detail) this.detail.separate(); });
     on('pilot-dock', () => { if (this.detail) this.detail.dock(); });
+    on('pilot-cam-reset', () => {
+      if (this.active && this.phase === 'orbit') {
+        this._resetChaseCamera();
+        this._msg('视角已重置为默认机位（后上方 3/4）');
+      }
+    });
 
     this._uiArm = {};
     for (const a of ARM_KEYS) {
@@ -437,16 +493,29 @@ export class Pilot {
       if (this.detail) this.detail.setAlpha(Number(alphaEl.value));
     });
 
-    // ⭐ 追随视角 + 拖拽环视（2026-12-19）：
-    //   OrbitControls 的 start/end 对应「按住左键 / 松开」。拖拽期间让玩家自由环视四周
-    //   （updateCamera 不干预方向），松开后 updateCamera 把相机方向平滑拉回默认追尾视角。
-    //   滚轮缩放也会同步触发 start→end（同一 tick 内），此时方向本来就是默认值，不受影响。
+    // ⭐ 追随视角 + 拖拽环视（2026-12-19 加入；2026-12-26 改为「拖拽后保持视角」）：
+    //   OrbitControls 的 start/end 对应「按住左键 / 松开」。拖拽期间玩家自由环视；
+    //   松开时若相机方向确实变了（> ~1°，排除单纯滚轮缩放），就锁定为用户视角
+    //   （_userOrbit=true），之后不再自动回正，只跟随飞船位置/姿态平移旋转。
+    //   想回到默认机位：点驾驶舱里的「↺ 重置视角」或重新发射。
     const ctl = this.controls;
     if (ctl && ctl.addEventListener) {
       ctl.addEventListener('start', () => {
-        if (this.active && this.phase === 'orbit') this._dragging = true;
+        if (this.active && this.phase === 'orbit') {
+          this._dragging = true;
+          this._dragStartOff = this.camera.position.clone().sub(this.controls.target);
+        }
       });
-      ctl.addEventListener('end', () => { this._dragging = false; });
+      ctl.addEventListener('end', () => {
+        this._dragging = false;
+        if (this.active && this.phase === 'orbit' && this._dragStartOff) {
+          const cur = this.camera.position.clone().sub(this.controls.target);
+          if (this._dragStartOff.lengthSq() > 1e-14 && cur.lengthSq() > 1e-14) {
+            if (this._dragStartOff.angleTo(cur) > 0.015) this._userOrbit = true;
+          }
+        }
+        this._dragStartOff = null;
+      });
     }
   }
 
@@ -509,7 +578,41 @@ export class Pilot {
   toggle() { this.active ? this.exit() : this.enter(); }
 
   enter() {
-    if (!this.ready) { this._msg('模型还在加载，请稍候…'); return; }
+    if (this.active) return;
+    if (!this.ready) { this._enterWithProgress(); return; }
+    this._enterNow();
+  }
+
+  /** 首次进入驾驶：弹进度条按需加载 21MB 的神龙X 模型，完成后自动进入驾驶 */
+  async _enterWithProgress() {
+    if (this.active || this._entering) return;
+    if (this._enterPromise) { await this._enterPromise; return; }
+    this._entering = true;
+    const ui = showProgress('正在加载神龙X高精度模型', '神龙X（X-37B 级空天飞行器）');
+    await nextPaint();
+    this._enterPromise = (async () => {
+      try {
+        await this._loadModel((loaded, total) => {
+          const mb = (loaded / 1048576).toFixed(1);
+          if (total > 0) ui.set(Math.min(99, Math.round((loaded / total) * 100)), `正在下载模型… ${mb} / ${(total / 1048576).toFixed(1)} MB`);
+          else ui.set(null, `正在下载模型… ${mb} MB`);
+        });
+        ui.set(100, '正在准备材质与灯光…');
+        await nextPaint();
+      } catch (e) {
+        console.error('[pilot] 预加载失败', e);
+      } finally {
+        ui.close();
+        this._entering = false;
+        this._enterPromise = null;
+      }
+      if (this.ready && !this.active) this._enterNow();
+      else if (!this.ready) this._msg('模型加载失败，请稍后重试');
+    })();
+    await this._enterPromise;
+  }
+
+  _enterNow() {
     if (this.active) return;
     // 空间站操控与驾驶模式互斥（两套都独占相机）
     if (this.app && this.app.stationCtl) this.app.exitStationControl();
@@ -521,6 +624,7 @@ export class Pilot {
     this._applySceneLightForPilot(true);
     if (this.panel) this.panel.hidden = false;
     if (this.btnToggle) this.btnToggle.classList.add('on');
+    if (this.app && this.app._syncStationVehPanel) this.app._syncStationVehPanel();
 
     this._prevMode = this.scene.mode;
     if (this.scene.mode === 'true') this.scene.setMode('observed');
@@ -533,9 +637,9 @@ export class Pilot {
     //   残余惯性持续扭相机，会和 updateCamera 的回正插值打架（回正变慢、拖尾）。
     this._prevDamping = this.controls.enableDamping;
     this.controls.enableDamping = false;
-    // ⭐ 视角贴近飞船：最小 1.2 倍跨度，最大 6 倍跨度，
-    //    保证始终能看到全身且不远离飞船（原来 max=90× 会飞得很远）。
-    this.controls.minDistance = SHIP_SPAN * 1.2;
+    // ⭐ 视角贴近飞船：最小 0.9 倍跨度（可贴脸看机身细节），最大 6 倍跨度，
+    //    保证始终能看到全身且不远离飞船。默认机位距机身中心 ≈1.32 倍跨度（距机尾约 10 m）。
+    this.controls.minDistance = SHIP_SPAN * 0.9;
     this.controls.maxDistance = SHIP_SPAN * 6;
     this.controls.enablePan = false;
     this.controls.enableZoom = true;
@@ -620,6 +724,7 @@ export class Pilot {
     this.keys = Object.create(null);
     if (this.panel) this.panel.hidden = true;
     if (this.btnToggle) this.btnToggle.classList.remove('on');
+    if (this.app && this.app._syncStationVehPanel) this.app._syncStationVehPanel();
     this.rig.visible = false;
     // 收掉发射入轨过场（若还在播）：清计时器 + 隐藏覆盖层 + 暂停过场页面
     clearTimeout(this._cutTimer2); this._cutTimer2 = null;
@@ -704,6 +809,7 @@ export class Pilot {
     this._cutscenePending = false;
     this._cutsceneLangSent = false;
     clearTimeout(this._cutTimer2); this._cutTimer2 = null;
+    clearInterval(this._cutSuspendTimer); this._cutSuspendTimer = null;
     let ov = document.getElementById('launch-overlay');
     if (!ov) {
       ov = document.createElement('div');
@@ -739,7 +845,7 @@ export class Pilot {
     } else {
       const w = this._cutWin();
       const cs = w && w.__cutscene && w.__cutscene.ready ? w.__cutscene : null;
-      if (cs) cs.restart();
+      if (cs) { try { if (typeof cs.wake === 'function') cs.wake(); } catch (e) { /* 忽略 */ } cs.restart(); }
       else this._cutscenePending = true;  // 上次还没加载完：就绪后补一次 restart
     }
     clearInterval(this._cutsceneTimer);
@@ -780,7 +886,30 @@ export class Pilot {
     const ov = document.getElementById('launch-overlay');
     if (ov) ov.classList.remove('show', 'ready');
     const w = this._cutWin();
-    if (w) { try { if (w.__cutscene && w.__cutscene.ready) w.__cutscene.pause(); } catch (e) { /* 忽略 */ } }
+    // ⭐ 2026-12-27 性能：过场页面即使在「暂停」状态，只要发动机/尾焰还在喷
+    //   （pv>0.001）就仍会每帧渲染整个火箭场景 —— iframe 藏在覆盖层后面照样吃 GPU，
+    //   导致驾驶模式帧率暴跌（实测 5fps→ 恢复 60fps）。这里改调 suspend() 彻底停画。
+    const trySuspend = () => {
+      try {
+        const cs = w && w.__cutscene;
+        if (cs && cs.ready) {
+          if (typeof cs.suspend === 'function') cs.suspend();
+          else if (typeof cs.pause === 'function') cs.pause();
+          return true;
+        }
+      } catch (e) { /* 跨源/未就绪 */ }
+      return false;
+    };
+    if (!trySuspend()) {
+      // 过场页还没加载完就被关掉（用户点了「跳过发射」/直接退出驾驶）：
+      // 卸载 iframe，否则它在后台继续下载/解析 33MB 过场页并渲染，拖慢驾驶模式。
+      // 下次再发射时 _cutsceneSrc 为 null → 重新装载（仍带装配进度提示）。
+      const f = this._cutFrame();
+      if (f && this._cutsceneSrc) {
+        try { f.src = 'about:blank'; } catch (e) { /* 忽略 */ }
+        this._cutsceneSrc = null;
+      }
+    }
   }
 
   /** 过场结束（delayMs 后）→ 隐藏覆盖层并切入在轨驾驶 */
@@ -833,22 +962,22 @@ export class Pilot {
   }
 
   _resetChaseCamera() {
-    // ⭐ 默认追随视角（2026-12-19 用户要求）：
-    //   「视角前方与飞行器机头指向一致」⇒ 相机在机体**正后方略抬高**（无横向偏移），
-    //   看向飞船中心；机头指向就在画面正前方纵深方向。
-    //   之前是右后上方 3/4 机位（后 2.1 + 右 1.25 + 上 0.8），视线偏右，不符合
-    //   「视角前方 = 机头指向」；改为纯正后方 + 上 0.6 跨度。
-    //   （机位偏移统一存在 this._chaseBaseOff，updateCamera 用它做回归目标。）
+    // ⭐ 默认追随视角（2026-12-26 用户要求）：
+    //   「默认视角是基本正后方的，不方便观察」→ 改为后上方偏右 3/4 机位，
+    //   相机距机尾约 10 m（偏移见构造函数 this._chaseBaseOff）。
+    //   同时清除「用户拖拽锁定」状态，回到默认机位。
     const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.rig.quaternion);
     this.camera.position.copy(this.pos)
       .add(this._chaseBaseOff.clone().applyQuaternion(this.rig.quaternion));
     this.controls.target.copy(this.pos);
     // 追尾机位的相机天顶对齐机体天顶：之后 updateCamera 按机体转角同步旋转
-    // camera.up 与相机偏移，机头指向始终保持在画面中心方向。
+    // camera.up 与相机偏移。
     this.camera.up.copy(up);
     this.controls.update();
     this._camLastQ = this.rig.quaternion.clone();
     this._dragging = false;
+    this._userOrbit = false;
+    this._dragStartOff = null;
     this._chaseInit = true;
   }
 
@@ -1334,7 +1463,17 @@ export class Pilot {
     // ② 拖拽环视中：方向完全交给 OrbitControls，不干预
     if (this._dragging) return;
 
-    // ③ 松开后（及平时）：方向平滑回归默认追尾视角（距离保留）
+    // ③ 用户拖拽过视角 → 保持用户调好的方向（不再自动回正）；仅维持相机天顶跟随机体
+    if (this._userOrbit) {
+      const upWanted = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
+      if (this.camera.up.dot(upWanted) < 0.999999) {
+        const kk = 1 - Math.exp(-(dt || 1 / 60) * 7);
+        this.camera.up.lerp(upWanted, kk).normalize();
+      }
+      return;
+    }
+
+    // ④ 未拖拽过：方向平滑对齐默认机位（后上方 3/4），距离保留滚轮缩放结果
     const offW = this.camera.position.clone().sub(this.controls.target);
     const dist = offW.length();
     if (dist < 1e-9) return;
@@ -1343,14 +1482,14 @@ export class Pilot {
     const baseL = this._chaseBaseOff.clone().normalize();
     const k = 1 - Math.exp(-(dt || 1 / 60) * 7);      // 约 0.4 s 回到默认视角
     if (dirL.dot(baseL) < 0.9999995) {
-      // 球面插值：即使玩家把视角转到正前方（180°）也能稳定绕回，不会穿过零向量
+      // 球面插值：即使视角转到正前方（180°）也能稳定绕回，不会穿过零向量
       const rot = new THREE.Quaternion().setFromUnitVectors(dirL, baseL);
       const part = new THREE.Quaternion().slerpQuaternions(new THREE.Quaternion(), rot, k);
       dirL.applyQuaternion(part).normalize();
       this.camera.position.copy(this.controls.target)
         .addScaledVector(dirL.applyQuaternion(q), dist);
     }
-    // 相机天顶回归机体天顶
+    // 相机天顶对齐机体天顶
     const upWanted = new THREE.Vector3(0, 1, 0).applyQuaternion(q);
     if (this.camera.up.dot(upWanted) < 0.999999) {
       this.camera.up.lerp(upWanted, k).normalize();

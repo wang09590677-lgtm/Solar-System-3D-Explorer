@@ -13,9 +13,17 @@ import { Pilot } from './pilot.js';
 import { StationControl } from './station-control.js';
 import { t, tf, lang, toggleLang, applyStatic, applyAuto } from './i18n.js';
 import { PartLabelManager, partsListHtml } from './part-labels.js';
+import { showProgress, nextPaint } from './progress.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => Array.from(document.querySelectorAll(s));
+
+/**
+ * 两座在轨空间站：不再归入「探测器」列表，而是与神龙飞行器一起放在
+ * 独立一级目录「空间站与飞行器操作」下（2026-12-26 用户要求）。
+ */
+const STATION_VEHICLE_IDS = ['iss', 'tiangong'];
+function isStationVehicle(id) { return STATION_VEHICLE_IDS.includes(id); }
 
 /** 直径数值格式化：< 10 万公里显示整数，千位分隔；更大用「万 km」。 */
 function fmtDia(km) {
@@ -447,6 +455,7 @@ class App {
       this.scene.clearRoute();
     }
     this.selected = id ? { id, kind } : null;
+    if (this._syncStationVehPanel) this._syncStationVehPanel();
     const panel = $('#info-panel');
     if (this._focusBtn) this._focusBtn.style.display = id ? '' : 'none';
     if (!id) {
@@ -469,7 +478,57 @@ class App {
       r.classList.toggle('active', r.dataset.id === id);
     });
     // 聚焦
+    // ⭐ 按需加载：带外部 GLB 的探测器 / 空间站（ISS、天宫、好奇号…）启动时不再预载，
+    //   选中时先弹进度条下载并准备材质，完成后再聚焦（否则会按占位尺寸算视距）。
+    if (kind === 'spacecraft') {
+      const e0 = this.scene.spacecrafts.find((s) => s.data.id === id);
+      if (e0 && e0.glbUrl && !e0._glbLoaded) {
+        this._ensureModelThen(id, () => {
+          if (this.selected && this.selected.id === id) this.focusOn(id);
+        });
+        return;
+      }
+    }
     this.focusOn(id);
+  }
+
+  /**
+   * 带进度弹窗加载某台探测器的外部 GLB（已加载则立即返回）。
+   * 失败不阻断流程：照常聚焦占位体，仅打印警告。
+   */
+  async _loadModelWithProgress(id, title) {
+    const e = this.scene.spacecrafts.find((s) => s.data.id === id);
+    if (!e || !e.glbUrl || e._glbLoaded) return true;
+    const sc = SPACECRAFT.find((x) => x.id === id);
+    const ui = showProgress(title || '正在加载高精度模型', sc ? sc.name : id);
+    await nextPaint();
+    try {
+      await this.scene.ensureGLBModel(id, (loaded, total) => {
+        const mb = (loaded / 1048576).toFixed(1);
+        if (total > 0) {
+          const pct = Math.min(99, Math.round((loaded / total) * 100));
+          ui.set(pct, `正在下载模型… ${mb} / ${(total / 1048576).toFixed(1)} MB`);
+        } else {
+          ui.set(null, `正在下载模型… ${mb} MB`);
+        }
+      });
+      ui.set(100, '正在准备材质与几何…');
+      await nextPaint();
+      return true;
+    } catch (err) {
+      console.warn('[model] 加载失败', id, err);
+      return false;
+    } finally {
+      ui.close();
+    }
+  }
+
+  /** 先确保模型就位，再执行后续动作（聚焦 / 进入站控等） */
+  async _ensureModelThen(id, after) {
+    await this._loadModelWithProgress(id);
+    if (typeof after === 'function') {
+      try { after(); } catch (e) { console.error(e); }
+    }
   }
 
   _findData(id) {
@@ -2017,7 +2076,21 @@ class App {
     if (this.pilot && this.pilot.active) this.pilot.exit();
     const entry = this.scene.spacecrafts.find(s => s.data && s.data.id === stationId);
     if (!entry || !entry.hasModel || !entry.body) {
-      // 模型还没加载完：提示并等待一次
+      // ⭐ 按需加载：空间站 GLB 不再启动即加载。首次进入操控时下载 + 弹进度条，
+      //   完成后自动重新进入（期间面板先弹出来，让用户知道正在准备）。
+      if (entry && entry.glbUrl && !entry._glbLoaded && !this._stLoading) {
+        this._stLoading = true;
+        const msg0 = document.querySelector('#st-msg');
+        if (msg0) msg0.textContent = '空间站模型正在载入，请稍候…';
+        const panel0 = document.querySelector('#station-panel');
+        if (panel0) panel0.hidden = false;
+        this._loadModelWithProgress(stationId, '正在加载空间站高精度模型').then(() => {
+          this._stLoading = false;
+          this.enterStationControl(stationId);
+        });
+        return;
+      }
+      // 兜底：模型仍在加载/失败 → 提示并等待一次
       const wait = () => {
         const e = this.scene.spacecrafts.find(s => s.data && s.data.id === stationId);
         if (e && e.hasModel && e.body) this.enterStationControl(stationId);
@@ -2323,7 +2396,8 @@ class App {
       { title: '行星',      icon: '●', items: PLANETS.map(p => ({ ...p, kind: 'planet', group: '行星' })) },
       { title: '矮行星',    icon: '◐', items: DWARF_PLANETS.map(d => ({ ...d, kind: 'dwarf', group: '矮行星' })) },
       { title: '卫星',      icon: '○', items: MOONS.map(m => ({ ...m, kind: 'moon', group: '卫星' })) },
-      { title: '人造探测器', icon: '◆', items: SPACECRAFT.map(s => ({ ...s, kind: 'spacecraft', group: '探测器' })) },
+      { title: '人造探测器', icon: '◆', items: SPACECRAFT.filter(s => !isStationVehicle(s.id)).map(s => ({ ...s, kind: 'spacecraft', group: '探测器' })) },
+      { title: '空间站与飞行器', icon: '🛰', items: SPACECRAFT.filter(s => isStationVehicle(s.id)).map(s => ({ ...s, kind: 'spacecraft', group: '空间站' })) },
     ];
 
     let shown = 0;
@@ -2484,6 +2558,9 @@ class App {
     return [
       { key: 'body', icon: '🌍', label: '天体', sub: '天体与探测器' },
       { key: 'probe', icon: '🛰', label: '探测器', sub: '人造探测器' },
+      // ⭐ 2026-12-26 用户要求：中国空间站、国际空间站不再与探测器混在一起，
+      //   和神龙飞行器一起放进这个独立的一级目录（排在「天体」「探测器」之后）。
+      { key: 'station', icon: '🏗', label: '空间站与飞行器操作', sub: '空间站与飞行器' },
       { key: 'scale', icon: '📐', label: '尺度模式', sub: '尺度模式' },
       { key: 'measure', icon: '📏', label: '距离测量', sub: '距离测量' },
       { key: 'display', icon: '👁', label: '显示选项', sub: '显示选项' },
@@ -2547,6 +2624,7 @@ class App {
     sub.querySelectorAll('.nav-sec').forEach(sec => {
       sec.hidden = sec.dataset.nav !== key;
     });
+    if (key === 'station' && this._syncStationVehPanel) this._syncStationVehPanel();
   }
 
   /** 一次性建好 6 个二级面板并初始化（只在启动时跑一次） */
@@ -2560,6 +2638,10 @@ class App {
       probe: `
         <h3>人造探测器</h3>
         <div id="body-list-probe" class="sub-list"></div>`,
+      station: `
+        <h3>空间站与飞行器操作</h3>
+        <p class="hint">两座在轨空间站与神龙X空天飞行器。点击条目查看 / 聚焦，点右侧小按钮可直接进入操控或驾驶。</p>
+        <div id="station-veh-list" class="sub-list sv-list"></div>`,
       scale: `
         <h3>尺度模式</h3>
         <div id="scale-mode" class="seg-group">
@@ -2626,6 +2708,7 @@ class App {
     // 初始化函数里的 querySelector 依然能命中）
     this._initBodyList('body');
     this._initBodyList('probe');
+    this._initStationVehPanel();
     this._initScalePanel();
     this._initMeasurePanel();
     this._initDisplayPanel();
@@ -2636,6 +2719,8 @@ class App {
   _initBodyList(key) {
     const list = key === 'probe' ? $('#body-list-probe') : $('#body-list');
     if (!list) return;
+    // 两座空间站已移到独立一级目录「空间站与飞行器操作」，不再混在探测器列表里
+    const probes = SPACECRAFT.filter(s => !isStationVehicle(s.id));
     const mk = (d, kind, group) => {
       const el = document.createElement('div');
       el.className = 'item-row';
@@ -2649,7 +2734,7 @@ class App {
       return el;
     };
     if (key === 'probe') {
-      SPACECRAFT.forEach(s => mk(s, 'spacecraft', '探测器'));
+      probes.forEach(s => mk(s, 'spacecraft', '探测器'));
       return;
     }
     const group = (title) => {
@@ -2665,7 +2750,70 @@ class App {
     group('卫星');
     MOONS.forEach(m => mk(m, 'moon', '卫星'));
     group('人造探测器');
-    SPACECRAFT.forEach(s => mk(s, 'spacecraft', '探测器'));
+    probes.forEach(s => mk(s, 'spacecraft', '探测器'));
+  }
+
+  /**
+   * 二级面板「空间站与飞行器操作」：中国空间站 / 国际空间站 / 神龙飞行器。
+   *   · 点条目 → 选中并聚焦（两座空间站）或进入/退出神龙X 驾驶模式
+   *   · 条目右侧小按钮 → 直接进入空间站操控 / 驾驶
+   */
+  _initStationVehPanel() {
+    const list = $('#station-veh-list');
+    if (!list) return;
+    const defs = [
+      { id: 'tiangong', ico: '🛰', name: '中国空间站', en: 'Tiangong Space Station',
+        sub: '天和核心舱 · 问天 / 梦天实验舱 · 天舟 / 神舟', action: '操控', act: 'ctl' },
+      { id: 'iss', ico: '🛰', name: '国际空间站', en: 'International Space Station',
+        sub: '多国合作 · 长期有人驻留的轨道实验室', action: '操控', act: 'ctl' },
+      { id: 'shenlong', ico: '🚀', name: '神龙飞行器', en: 'Shenlong-X Spaceplane',
+        sub: '神龙X · 空天飞行器驾驶（发射入轨 / 姿控 / 太阳系航行）', action: '驾驶', act: 'pilot' },
+    ];
+    list.innerHTML = '';
+    for (const d of defs) {
+      const el = document.createElement('div');
+      el.className = 'sv-item' + (d.id === 'shenlong' ? ' sv-shenlong' : '');
+      el.dataset.sv = d.id;
+      el.innerHTML = `
+        <span class="sv-ico">${d.ico}</span>
+        <span class="sv-txt"><b>${d.name}</b><small>${d.sub}</small></span>
+        <button class="sv-go" data-act="${d.act}" title="${d.action}${d.name}">${d.action} ›</button>`;
+      el.addEventListener('click', (e) => {
+        if (e.target.closest('.sv-go')) return; // 按钮单独处理
+        if (d.id === 'shenlong') { this._togglePilotFromNav(); return; }
+        this.select(d.id, 'spacecraft');
+      });
+      const btn = el.querySelector('.sv-go');
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (d.act === 'pilot') { this._togglePilotFromNav(); return; }
+        this.select(d.id, 'spacecraft');
+        this.enterStationControl(d.id);
+      });
+      list.appendChild(el);
+    }
+    this._syncStationVehPanel();
+  }
+
+  /** 导航里点「神龙飞行器」：未驾驶则进入驾驶，已在驾驶则退出 */
+  _togglePilotFromNav() {
+    if (!this.pilot) return;
+    if (this.pilot.active) this.pilot.exit();
+    else { this._closeNav(); this.pilot.enter(); }
+  }
+
+  /** 同步条目高亮（当前选中的空间站 / 是否在驾驶） */
+  _syncStationVehPanel() {
+    const list = $('#station-veh-list');
+    if (!list) return;
+    list.querySelectorAll('.sv-item').forEach(el => {
+      const id = el.dataset.sv;
+      if (id === 'shenlong') {
+        el.classList.toggle('active', !!(this.pilot && this.pilot.active));
+      } else {
+        el.classList.toggle('active', !!(this.selected && this.selected.id === id));
+      }
+    });
   }
 
   _initScalePanel() {
@@ -3399,7 +3547,10 @@ class App {
     // ⚠️ 刷新间隔不能太大 —— 无头 SwiftShader 下只有 ~1fps，
     //   6 帧间隔意味着切模式后 6 秒才更新，看起来像"没生效"。
     this._scTick = (this._scTick || 0) + 1;
-    if (this._scTick % 3 === 0) this._updateScaleCompare();
+    // ⭐ 2026-12-27 性能：驾驶模式下对比条不可见，不再刷新（实测单次 2~90ms，白占主线程）；
+    //   其余时候降到每 6 帧一次（视觉上仍是实时）。
+    const pilotRunning = !!(this.pilot && this.pilot.active);
+    if (!pilotRunning && this._scTick % 6 === 0) this._updateScaleCompare();
 
     // 探测器关键部件 3D 标注（每帧跟随部件投影位置、处理悬停拾取）
     if (this.partLabels) this.partLabels.update(t);
@@ -3423,7 +3574,12 @@ window.__setLang = (l) => { import('./i18n.js').then(m => m.setLang(l)); };
 window.addEventListener('i18n:change', () => {
   applyStatic();
   applyAuto();
-  if (app.selected) app._renderInfo(app.selected.data, app.selected.kind || 'body');
+  // 3D 天体/卫星/探测器标签：英文模式用英文名重绘（原来只画了中文）
+  if (app.scene && app.scene.refreshLabelText) app.scene.refreshLabelText();
+  if (app.selected) {
+    const d = app._findData(app.selected.id);
+    if (d) app._renderInfo(d, app.selected.kind || 'body');
+  }
   if (app.stationCtl && app._stStationId) {
     const sd = SPACECRAFT.find(x => x.id === app._stStationId);
     if (sd) app._renderInfo(sd, 'spacecraft');

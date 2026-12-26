@@ -217,7 +217,7 @@ export function buildCodeSun(opts = {}) {
     `,
     toneMapped: false,
   });
-  const body = new THREE.Mesh(new THREE.SphereGeometry(1.0, 128, 128), bodyMat);
+  const body = new THREE.Mesh(new THREE.SphereGeometry(1.0, 96, 64), bodyMat);
   body.name = 'code-sun-body';
   group.add(body);
 
@@ -280,7 +280,7 @@ export function buildCodeSun(opts = {}) {
     `,
     toneMapped: false,
   });
-  const corona = new THREE.Mesh(new THREE.SphereGeometry(1.28, 128, 128), coronaMat);
+  const corona = new THREE.Mesh(new THREE.SphereGeometry(1.28, 64, 48), coronaMat);
   corona.name = 'code-sun-corona';
   corona.renderOrder = 1;
   group.add(corona);
@@ -361,7 +361,7 @@ export function buildCodeSun(opts = {}) {
       { radiusMult: 1.85, alphaMult: 0.48, isCore: 0.0 },
       { radiusMult: 0.82, alphaMult: 1.15, isCore: 1.0 },
     ].forEach((layer) => {
-      const tubeGeo = new THREE.TubeGeometry(curve, 56, cfg.thickness * layer.radiusMult, 14, false);
+      const tubeGeo = new THREE.TubeGeometry(curve, 36, cfg.thickness * layer.radiusMult, 8, false);
       const mat = new THREE.ShaderMaterial({
         uniforms: {
           uTime: uniforms.uTime,

@@ -124,7 +124,8 @@ html, body {
 .nav-item.on .ni-arrow { color: #9fd0f0; transform: translateX(2px); }
 
 .nav-sub {
-  position: fixed; top: 66px; left: 152px; z-index: 60;
+  /* 2026-12-27：二级面板右移到一级目录之外（原来 152px 会盖住「空间站与飞行器操作」等长标签） */
+  position: fixed; top: 66px; left: 286px; z-index: 60;
   width: 320px; max-height: calc(100vh - 80px);
   overflow-y: auto; overflow-x: hidden;
   background: var(--panel); border: 1px solid var(--border-strong);
@@ -746,6 +747,7 @@ input[type=range]::-moz-range-thumb {
 /* 响应式 */
 @media (max-width: 900px) {
   #sidebar { width: 236px; }
+  .nav-sub { left: 254px; }
   #info-panel { width: 280px; }
   #hint-bottom { display: none; }
 }
@@ -1347,3 +1349,81 @@ input[type=range]::-moz-range-thumb {
   display: block; font-size: 10.5px; font-weight: 700;
   color: #ffb45c; margin-bottom: 2px;
 }
+
+/* ───────── 一级目录「空间站与飞行器操作」子面板（2026-12-26） ───────── */
+.sv-list { gap: 8px !important; }
+.sv-item {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 10px; border-radius: 9px; cursor: pointer;
+  background: rgba(70, 120, 170, .10);
+  border: 1px solid rgba(120, 175, 225, .18);
+  transition: background .16s, border-color .16s, box-shadow .16s;
+}
+.sv-item:hover { background: rgba(80, 145, 210, .22); border-color: rgba(150, 205, 255, .45); }
+.sv-item.active { background: rgba(90, 169, 255, .20); border-color: rgba(90, 169, 255, .55);
+  box-shadow: inset 0 0 0 1px rgba(90, 169, 255, .30); }
+.sv-item .sv-ico { font-size: 20px; line-height: 1; flex-shrink: 0; }
+.sv-item .sv-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.sv-item .sv-txt b { font-size: 13px; color: var(--text); font-weight: 600; }
+.sv-item .sv-txt small { font-size: 10px; color: var(--text-faint); line-height: 1.35; }
+.sv-item .sv-go {
+  flex-shrink: 0; padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  font-size: 11px; color: #cfe5f7; white-space: nowrap;
+  background: rgba(70, 120, 170, .18);
+  border: 1px solid rgba(120, 175, 225, .32);
+  transition: .16s;
+}
+.sv-item .sv-go:hover { color: #fff; background: rgba(80, 145, 210, .38); border-color: rgba(150, 205, 255, .65); }
+
+/* ───────── 通用等待进度弹窗（按需加载模型 / 准备材质时显示） ───────── */
+#task-progress {
+  position: fixed; inset: 0; z-index: 10050;
+  display: flex; align-items: center; justify-content: center;
+  background: rgba(4, 7, 14, .55);
+  -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+  opacity: 0; visibility: hidden; pointer-events: none;
+  transition: opacity .18s ease, visibility .18s;
+}
+#task-progress.show { opacity: 1; visibility: visible; pointer-events: auto; }
+#task-progress .tp-card {
+  width: min(420px, calc(100vw - 48px));
+  padding: 22px 24px 18px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(22, 30, 50, .97), rgba(12, 17, 30, .97));
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow), 0 0 0 1px rgba(90, 169, 255, .08) inset;
+  color: var(--text);
+}
+#task-progress .tp-spin {
+  width: 34px; height: 34px; margin: 0 0 14px;
+  border-radius: 50%;
+  border: 3px solid rgba(90, 169, 255, .22);
+  border-top-color: var(--accent);
+  animation: tp-spin 0.9s linear infinite;
+}
+@keyframes tp-spin { to { transform: rotate(360deg); } }
+#task-progress .tp-title { font-size: 15px; font-weight: 600; letter-spacing: .3px; margin-bottom: 12px; }
+#task-progress .tp-bar {
+  height: 8px; border-radius: 99px; overflow: hidden;
+  background: rgba(120, 160, 220, .16);
+  border: 1px solid rgba(120, 160, 220, .14);
+}
+#task-progress .tp-fill {
+  height: 100%; width: 0%; border-radius: 99px;
+  background: linear-gradient(90deg, #3f8fe8, #6fc0ff);
+  box-shadow: 0 0 12px rgba(90, 169, 255, .55);
+  transition: width .16s ease;
+}
+#task-progress .tp-fill.indeterminate {
+  width: 38% !important;
+  animation: tp-indet 1.15s ease-in-out infinite;
+}
+@keyframes tp-indet {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(280%); }
+}
+#task-progress .tp-row {
+  display: flex; justify-content: space-between; gap: 12px;
+  margin-top: 9px; font-size: 12px; color: var(--text-dim);
+}
+#task-progress .tp-pct { color: var(--accent); font-variant-numeric: tabular-nums; }

@@ -874,7 +874,8 @@ export class StationControl {
   _stepSep(dt) {
     const DUR = 3.0;
     for (const m of this.modules) {
-      if (m.sepState === 'docked') continue;
+      // 'gone' 已停在分离位置，必须跳过；否则下一帧 p 仍 >=1 会落入 else 分支立刻弹回对接
+      if (m.sepState === 'docked' || m.sepState === 'gone') continue;
       m.sepT += dt;
       const p = clamp(m.sepT / DUR, 0, 1);
       const ease = p * p * (3 - 2 * p);
