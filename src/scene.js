@@ -38,6 +38,7 @@ import {
 } from './dynamics.js';
 import { makeSpacecraftModel } from './spacecraft-models.js';
 import { buildCodeSun } from './sun-code.js';
+import { generateEarthCloudMap } from './earth-clouds.js';
 import { buildCodeJupiter } from './jupiter-code.js';
 import { buildSaturnRing } from './saturn-ring.js';
 import { LAUNCH_SITES, realPlanetPosition, launchSiteHelio, eventPosition, moonOffset } from './ephemeris.js';
@@ -1994,10 +1995,33 @@ export class SolarSystemScene {
     const maxAniso = this.renderer.capabilities.getMaxAnisotropy
       ? Math.min(16, this.renderer.capabilities.getMaxAnisotropy()) : 8;
     const fbxRepeat = [1, -1], fbxOffset = [0.25, 1];
+    // ⭐ 地球云层（2027-01-01）：每次启动都用 4k_8k_地球.html 的云图生成算法（3D 球面 FBM +
+    //    域扭曲 + 科氏力旋涡）现场烘一张全新的 2K 云图（随机气象种子），替换原来的静态
+    //    textures/earth_clouds_4k.jpg —— 每次打开都是不同的天气系统（气旋位置/云带形态全变）。
+    //    分块异步渲染不冻结启动；URL `?cloudseed=123` 可固定种子复现；失败时回退静态图。
+    const earthCloudTexPromise = (async () => {
+      try {
+        const g = await generateEarthCloudMap();
+        const tex = new THREE.CanvasTexture(g.canvas);
+        tex.colorSpace = THREE.NoColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.anisotropy = maxAniso;
+        tex.needsUpdate = true;
+        this._earthCloudGen = {
+          seed: g.seed, width: g.width, height: g.height, ms: g.ms, params: g.params, runtime: true,
+        };
+        return tex;
+      } catch (e) {
+        console.warn('[earth-clouds] 运行时生成失败，回退静态云图:', e);
+        this._earthCloudGen = { runtime: false, error: String(e && e.message || e) };
+        return loadDirectTexture('textures/earth_clouds_4k.jpg', { srgb: false, anisotropy: maxAniso });
+      }
+    })();
     const earthPackPromise = Promise.all([
       loadDirectTexture('textures/earth_normal_4k.png', { srgb: false, anisotropy: maxAniso, repeat: fbxRepeat, offset: fbxOffset }),
       loadDirectTexture('textures/earth_roughness_2k.jpg', { srgb: false, anisotropy: maxAniso, repeat: fbxRepeat, offset: fbxOffset }),
-      loadDirectTexture('textures/earth_clouds_4k.jpg', { srgb: false, anisotropy: maxAniso }),
+      earthCloudTexPromise,
       loadDirectTexture('textures/earth_night_4k.jpg', { srgb: false, anisotropy: maxAniso }),
     ]).then(([normalMap, roughnessMap, cloudMap, nightMap]) => ({
       normalMap, roughnessMap, cloudMap, nightMap,
