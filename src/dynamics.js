@@ -1051,34 +1051,94 @@ float sampleEarthCloud(sampler2D tex, vec2 uv, float t) {
   return clamp(base * evo, 0.0, 1.0);
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// 火星云图坐标约定（2027-01-01 换用 4k_8k.html 生成的 8K 云图）：
+//   textures/mars_clouds_8k.png 是「标准火星等距圆柱图」——行 0 为北极、u=0.5 为 0° 经线、
+//   +u 向东（与 4k_8k.html 生成器的 lon=(u-0.5)*2π 一致，其塔尔西斯云团落在 u≈0.20, v≈0.47）。
+//   球面云壳 SphereGeometry 的 UV 是 u_sph = 0.25 − lon/360（u_glb + 0.25，已由火山地标校准），
+//   所以 shader 里先换算：mapUv = vec2(0.75 − shellUv.x, shellUv.y)，再在「地图 UV 空间」里做风场。
+//   ⚠️ 不要对 mapUv.x 做 fract 再采样：fract 在接缝处导数跳变会让 GPU 选到最低 mip 产生一条糊线；
+//      直接用未取模的 0.75 − u 采样，RepeatWrapping 负责首尾相接，导数连续。
+//   风场方向：采样坐标 = 地图坐标 + disp，特征出现在 m = m0 − disp；
+//      故 disp.x 为负 = 特征向 +u（东）移动。与 earthCloudUV 的约定一致（eastShift>0 为东移）。
+// ─────────────────────────────────────────────────────────────────────────────
 vec2 marsCloudUV(vec2 uv, float t) {
-  // 火星上的亮云主要是火山地形云（奥林帕斯山、塔尔西斯三火山、埃律西昂山等峰顶云雾）
-  // 与中纬局地云团：它们每天在同一地形上空反复生成、平流消散，不会像地球急流云那样绕行星长距离漂移。
-  // 因此采用「有界往复平流 + 云系剪切形变」：10 秒尺度可见云团持续伸展流动，长时间也不会漂离火山位置。
   float latDeg = (uv.y - 0.5) * 180.0;
   float latR = latDeg * 0.01745329252;
   float alat = abs(latDeg);
-  float polarMask = smoothstep(66.0, 84.0, alat);
 
-  // 主往复平流（周期约 75 秒，10 秒窗口内表现为单向吹拂）+ 较快的小尺度微波
-  float flowMain = sin(t * 0.084 + latR * 2.0) * 0.0052;
-  float flowFast = sin(t * 0.62 + uv.y * 23.0) * 0.0012;
+  // ① 整体环流：云层相对地表缓慢东移（0.00105 UV/s ≈ 0.38°/s，约 16 分钟绕火星一周，
+  //    对应火星高层大气超级环流的可视化）。这是「刚性」纬向平移，不产生随时间累积的剪切，
+  //    所以长时间运行（或时间加速）云图也不会被拉成横贯半球的细丝。
+  float uBase = -0.00105 * t;
 
-  // 云系内部剪切、卷动形变（不同纬度与经度相位错开，云团被拉伸成絮状而非刚性平移）
-  float w1 = sin(6.2831853 * uv.x * 3.0 + t * 0.13 + latR * 4.0);
-  float w2 = cos(6.2831853 * (uv.x * 7.0 - uv.y * 2.0) - t * 0.19 + latR * 6.0);
-  float du = (flowMain + flowFast + 0.0030 * w1 + 0.0013 * w2) * (1.0 - polarMask * 0.55);
-  float dv = (0.0022 * sin(6.2831853 * uv.x * 2.0 + t * 0.10 + 1.3) + 0.0009 * w2) * (1.0 - polarMask * 0.7);
-  return vec2(uv.x + du, uv.y + dv);
+  // ② 纬向风带差异（位移有界，不超过 ±0.02 UV ≈ ±7°，不随时间累积）：
+  //    中纬西风急流（±44°）时快时慢地摆动；赤道信风带与极地东风带反向摆动；
+  //    云带之间相互追赶、错位，但不会越拉越长。
+  float jet   = exp(-pow((alat - 44.0) / 15.0, 2.0));
+  float trade = exp(-pow(alat / 16.0, 2.0));
+  float belt  = exp(-pow((alat - 9.0) / 9.0, 2.0));
+  float polar = exp(-pow((alat - 78.0) / 11.0, 2.0));
+  float bandOsc = (0.0078 * jet * sin(t * 0.085 + latR * 2.0)
+                 - 0.0042 * trade * sin(t * 0.070 + 1.1)
+                 + 0.0030 * belt * sin(t * 0.062 - 0.6)
+                 - 0.0034 * polar * sin(t * 0.055 + 2.3)) * cos(latR * 0.6);
+
+  // ③ 行星波（罗斯贝波）：急流南北蛇形摆动 + 云带被波峰波谷拉出大尺度涡卷
+  float jetAmp = 0.22 + 0.78 * jet + 0.30 * belt;
+  float ph1 = 6.2831853 * (uv.x * 2.0 + t * 0.0017);
+  float ph2 = 6.2831853 * (uv.x * 3.0 - t * 0.0024) + sin(latR * 5.0);
+  float duWave = (0.0042 * sin(ph1) + 0.0024 * sin(ph2)) * jetAmp;
+  float dvWave = (0.0058 * cos(ph1 + 0.8) + 0.0034 * cos(ph2 + 1.3)) * jetAmp * cos(latR);
+  vec2 p = vec2(uv.x + uBase + bandOsc + duWave, uv.y + dvWave);
+
+  // ④ 沿急流东移的气旋/反气旋涡旋（北半球逆时针、南半球顺时针，角向相反）
+  for (int i = 0; i < 3; i++) {
+    float fi = float(i);
+    float dir = (i == 1) ? -1.0 : 1.0;
+    float cLat = (44.0 + 5.0 * sin(t * 0.012 + fi * 2.1)) * dir;
+    float cLon = fract(fi * 0.31 + 0.13 + t * 0.0022 * (1.0 + 0.15 * fi));
+    vec2 c = vec2(cLon, 0.5 + cLat / 180.0);
+    float strength = (0.90 - 0.16 * fi) * dir * (0.85 + 0.30 * sin(t * 0.021 + fi));
+    vec2 d = p - c;
+    d.x = fract(d.x + 0.5) - 0.5;
+    float cosLat = max(cos(cLat * 0.01745329), 0.25);
+    float rr = length(vec2(d.x * cosLat, d.y));
+    float rad = 0.040 + 0.006 * fi;
+    float a = strength * exp(-rr * rr / (rad * rad));
+    float s = sin(a), co = cos(a);
+    vec2 rxy = vec2(d.x * co - d.y * s, d.x * s + d.y * co);
+    p += (rxy - d);
+  }
+  return p;
 }
 
-float sampleMarsCloud(sampler2D tex, vec2 uv, float t) {
-  vec2 cuv = marsCloudUV(uv, t);
-  float base = texture2D(tex, cuv).r;
-  // 地形云缓慢生消呼吸：峰顶云雾浓淡起伏，无云间隙保持透明
-  float evo = 0.88 + 0.12 * sin(6.2831853 * (uv.x * 4.0 + uv.y * 2.0) + t * 0.23)
-                   + 0.06 * sin(6.2831853 * uv.x * 11.0 - t * 0.41);
-  return clamp(base * evo * 1.45, 0.0, 1.0);
+// 采样火星云图（返回带冰晶色调的 RGB；uv 为球面云壳 UV）。
+// · 全球云系随纬向风/行星波/涡旋环流；
+// · 塔尔西斯—奥林帕斯区域额外叠一层「锚定地形云」：在该区域权重内用就地往复 + 生消呼吸的采样替换，
+//   让火山峰顶云盖持久盘踞在火山上空（真实火星每日下午在塔尔西斯生成的地形云），不会被环流整体吹走；
+// · 大尺度生消：云团缓慢增厚/变薄。
+vec3 sampleMarsCloudRGB(sampler2D tex, vec2 uv, float t) {
+  vec2 muv = vec2(0.75 - uv.x, uv.y);          // 云壳 UV → 标准火星地图 UV（+u 向东）
+  vec3 a = texture2D(tex, marsCloudUV(muv, t)).rgb;
+
+  vec2 td = muv - vec2(0.200, 0.466);          // 塔尔西斯云团中心（按 8K 云图亮区实测）
+  td.x = fract(td.x + 0.5) - 0.5;
+  float tw = exp(-(pow(td.x / 0.085, 2.0) + pow(td.y / 0.048, 2.0)));
+  vec3 c = a;
+  if (tw > 0.004) {
+    float br = 0.82 + 0.18 * sin(t * 0.29 + muv.y * 34.0) + 0.08 * sin(t * 0.47 - muv.x * 90.0);
+    vec2 luv = muv + vec2(
+      sin(t * 0.11 + muv.y * 38.0) * 0.0026 + sin(6.2831853 * muv.x * 6.0 - t * 0.17) * 0.0016,
+      0.0018 * sin(6.2831853 * muv.x * 4.0 + t * 0.13)
+    );
+    vec3 b = texture2D(tex, luv).rgb * br;
+    c = mix(a, b, tw);
+  }
+
+  float evo = 0.90 + 0.10 * sin(6.2831853 * (muv.x * 5.0 - t * 0.0040) + sin(muv.y * 17.0))
+                   + 0.05 * sin(6.2831853 * muv.x * 11.0 - t * 0.0075);
+  return c * evo;
 }
 `;
 
@@ -1255,45 +1315,62 @@ export function makeEarthNightMapLights(radius, nightMap, cloudMap) {
 }
 
 /**
- * 火星冰云壳：参考配套云分布图（tools/make_mars_ref_clouds.py 生成遮罩），
- * 云只出现在火山峰顶云雾、局部云团与极冠南缘薄雾处，整体稀疏通透不遮挡地表。
+ * 火星冰云壳：贴图由 4k_8k.html 火星云生成器导出的 8K 云图（textures/mars_clouds_8k.png），
+ * 包含极冠云罩、赤道远日点云带、塔尔西斯地形云团与中纬卷云丝缕，整体稀薄通透。
  *
- * 运动方式：火山地形云就地往复平流 + 剪切翻滚形变 + 缓慢生消呼吸，随时间暂停/加速。
+ * 动态：sampleMarsCloudRGB 的纬向环流风场（急流/信风/极地东风 + 罗斯贝波 + 移动涡旋）、
+ * 塔尔西斯锚定地形云与生消呼吸，统一由风时钟 uWindTime 驱动（时间暂停即静止）。
+ * 光照：临边增亮（视线斜穿云壳路径更长，limb 处冰云更明显）+ 昼夜门控 + 柔和乳白冰晶色。
  */
 export function makeMarsIceClouds(radius, cloudMap) {
-  const geo = new THREE.SphereGeometry(radius, 96, 64);
+  const geo = new THREE.SphereGeometry(radius, 128, 80);
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     uniforms: {
       uCloudMap: { value: cloudMap || null },
       uSunDir: { value: new THREE.Vector3(1, 0, 0) },
-      uOpacity: { value: 0.52 },
+      uOpacity: { value: 0.82 },
+      uGain: { value: 4.20 },
       uWindTime: { value: 0 },
     },
     vertexShader: `
       varying vec2 vUv;
       varying vec3 vWorldN;
+      varying vec3 vWorldPos;
       void main() {
         vUv = uv;
         vWorldN = normalize(mat3(modelMatrix) * normal);
+        vWorldPos = (modelMatrix * vec4(position, 1.0)).xyz;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
       }`,
     fragmentShader: `
       uniform sampler2D uCloudMap;
       uniform vec3 uSunDir;
       uniform float uOpacity;
+      uniform float uGain;
       varying vec2 vUv;
       varying vec3 vWorldN;
+      varying vec3 vWorldPos;
       ${CLOUD_FLOW_GLSL}
       void main() {
-        float a = sampleMarsCloud(uCloudMap, vUv, uWindTime) * uOpacity;
+        vec3 tex = sampleMarsCloudRGB(uCloudMap, vUv, uWindTime);
+        vec3 N = normalize(vWorldN);
+        vec3 V = normalize(cameraPosition - vWorldPos);
+        float ndv = abs(dot(N, V));
+        // 临边增亮：球边缘视线斜穿云层的光程更长，稀薄冰云在 limb 处更显眼
+        float limb = pow(1.0 - clamp(ndv, 0.0, 1.0), 2.2);
+        // 黑底云图：b 通道 = 云强 × 冰晶色调蓝分量（色调满值 255），可当纯云量使用
+        float dens = tex.b;
+        // 裁掉极薄底噪，保留「薄卷云 → 较厚云团」的透明度层次
+        float a = clamp((dens - 0.018) * 3.10, 0.0, 1.0) * (0.86 + 0.55 * limb) * uOpacity;
         if (a < 0.004) discard;
-        float ndl = dot(normalize(vWorldN), normalize(uSunDir));
+        float ndl = dot(N, normalize(uSunDir));
         float day = smoothstep(-0.14, 0.24, ndl);
-        // 火星稀薄冰晶云在自然阳光下的柔和乳白（略暖），避免过曝成发光白斑
-        float shade = 0.48 + 0.54 * max(ndl, 0.0);
-        vec3 col = vec3(0.99, 0.975, 0.95) * shade * mix(0.006, 1.0, day);
+        // 稀薄冰晶云在自然阳光下的柔和冷白，避免过曝成发光白斑
+        float shade = 0.46 + 0.58 * max(ndl, 0.0);
+        vec3 ice = tex / max(dens, 1e-4);                 // 归一化出冰晶色调（冷白）
+        vec3 col = ice * clamp(dens * uGain, 0.0, 1.0) * shade * mix(0.006, 1.0, day);
         gl_FragColor = vec4(col, a);
       }`,
   });

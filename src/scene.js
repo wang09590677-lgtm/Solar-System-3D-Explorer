@@ -2002,8 +2002,9 @@ export class SolarSystemScene {
     ]).then(([normalMap, roughnessMap, cloudMap, nightMap]) => ({
       normalMap, roughnessMap, cloudMap, nightMap,
     }));
-    // 参考《火星云1k.jpg》提取的配套火山云/局部云团遮罩（云壳 SphereGeometry UV 约定，已由 tools/make_mars_ref_clouds.py 对齐）
-    const marsCloudTexPromise = loadDirectTexture('textures/mars_cloud_shell_2k.png', { srgb: false, anisotropy: maxAniso });
+    // 4k_8k.html 火星云生成器导出的 8K 云图（8192×4096，标准火星等距圆柱图，黑底 RGB）。
+    // 生成命令见 tools/marsgen_export.js；云壳 shader 内做 地图UV = (0.75 − shellU, shellV) 换算。
+    const marsCloudTexPromise = loadDirectTexture('textures/mars_clouds_8k.png', { srgb: false, anisotropy: maxAniso });
     this._marsCloudTexPromise = marsCloudTexPromise;
     // 并行预取，避免 7 个 GLB 串行 await 把首屏拖到十几秒
     const glbLoading = new Map();
@@ -2304,8 +2305,8 @@ export class SolarSystemScene {
       this.dynamics.layers.push({ kind: 'jupiterCode', mesh: jup.rimMesh });
     }
 
-    // 火星：参考用户提供的配套云分布图，云集中在火山峰顶与局部云团、极冠南缘薄雾，整体稀疏通透。
-    // 单独一层低不透明度冰云壳，挂在 mars.mesh 下随火星自转；云在原地流动形变而不漂离火山。
+    // 火星：8K 程序化云图（极冠云罩 / 赤道远日点云带 / 塔尔西斯地形云团 / 中纬卷云），稀薄通透。
+    // 单独一层低不透明度冰云壳，挂在 mars.mesh 下随火星自转；云随纬向环流风场流动，塔尔西斯地形云锚定在火山上空。
     if (p.id === 'mars' && this._marsCloudTexPromise) {
       this._marsCloudTexPromise.then((mtex) => {
         if (!mtex || !planetMesh) return;
